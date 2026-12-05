@@ -118,6 +118,12 @@ export const exampleRouting: RouteGroup[] = [
         viewModel: () => import('./examples/example19.js'),
         title: '19- Custom Functions (LAMBDA)',
       },
+      {
+        name: 'example20',
+        view: '/src/examples/example20.html',
+        viewModel: () => import('./examples/example20.js'),
+        title: '20- PivotTable',
+      },
     ],
   },
 ];

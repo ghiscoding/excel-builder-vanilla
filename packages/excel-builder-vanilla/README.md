@@ -40,6 +40,10 @@ artistWorkbook.addWorksheet(albumList);
 downloadExcelFile(artistWorkbook, 'Artist WB.xlsx');
 ```
 
+### PivotTable plugin
+
+Import `createPivotWorkbook` from `excel-builder-vanilla/pivot` to create a native PivotTable that sums a numeric field by a text field. Pass the result to the standard export APIs. See [Example 20](https://ghiscoding.github.io/excel-builder-vanilla/#/example20).
+
 ### Large exports and streams
 
 `createExcelFile()` serializes worksheet rows directly and yields periodically during XML generation. It returns a complete `Blob` or `Uint8Array`. Use `createExcelFileStream()` to consume incremental XLSX ZIP output: browsers receive a `ReadableStream<Uint8Array>` and Node receives an async generator.

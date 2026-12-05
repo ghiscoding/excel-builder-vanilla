@@ -1,5 +1,7 @@
 import * as Companion from '../../../excel-builder-vanilla-types/dist/index.js';
+import type { PivotWorkbookOptions as CompanionPivotOptions } from '../../../excel-builder-vanilla-types/dist/pivot.js';
 import * as Library from '../../dist/index.js';
+import { createPivotWorkbook, type PivotWorkbookOptions } from '../../dist/pivot.js';
 
 declare const workbook: Library.Workbook;
 declare const companionWorkbook: Companion.Workbook;
@@ -21,6 +23,7 @@ Library.createExcelFile(companionWorkbook);
 Companion.createExcelFile(workbook);
 Library.createExcelFileStream(companionWorkbook);
 Companion.createExcelFileStream(workbook);
+Library.createExcelFile(createPivotWorkbook({ rowField: 'Region', valueField: 'Sales', rows: [['West', 10]] }));
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Assert<T extends true> = T;
@@ -39,6 +42,7 @@ type CompanionMembers =
   | keyof typeof Companion.Util;
 
 export type TypeContracts = [
+  Assert<Equal<PivotWorkbookOptions, CompanionPivotOptions>>,
   Assert<Equal<Extract<LibraryMembers, `_${string}`>, never>>,
   Assert<Equal<Extract<CompanionMembers, `_${string}`>, never>>,
   Assert<Equal<ReturnType<Library.Worksheet['exportData']>['_headers'], ReturnType<Companion.Worksheet['exportData']>['_headers']>>,

@@ -12,7 +12,9 @@ const base64Loader = {
       .split('&')
       .map(part => part.split('=')[0])
       .includes('base64');
-    if (!hasBase64Query) return null;
+    if (!hasBase64Query) {
+      return null;
+    }
 
     return `export default '${readFileSync(path).toString('base64')}'`;
   },
@@ -27,6 +29,7 @@ export default defineConfig({
   plugins: [base64Loader],
   resolve: {
     alias: {
+      'excel-builder-vanilla/pivot': resolve(rootDir, 'packages/excel-builder-vanilla/src/pivot.ts'),
       'excel-builder-vanilla': resolve(rootDir, 'packages/excel-builder-vanilla/src/index.ts'),
     },
   },
