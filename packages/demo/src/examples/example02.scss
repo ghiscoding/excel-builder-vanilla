@@ -1,4 +1,13 @@
 .example02 {
+  tr {
+    th {
+      font-weight: normal;
+    }
+    td:last-child {
+      text-align: right;
+    }
+  }
+
   thead {
     tr:first-child th {
       font-size: 20px;
@@ -13,15 +22,6 @@
         color: rgb(143, 143, 143);
         font-style: italic;
       }
-    }
-  }
-
-  tr {
-    th {
-      font-weight: normal;
-    }
-    td:last-child {
-      text-align: right;
     }
   }
 }

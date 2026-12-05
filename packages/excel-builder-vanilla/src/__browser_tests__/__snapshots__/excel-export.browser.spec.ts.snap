@@ -1244,3 +1244,78 @@ exports[`Excel exports in a real browser > example19 generates a valid XLSX from
   },
 ]
 `;
+
+exports[`Excel exports in a real browser > example20 generates a valid XLSX from each export button > example20-export-pivot-table 1`] = `
+[
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="xl/workbook.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Id="rId0"/></Relationships>",
+    "path": "_rels/.rels",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/><Default ContentType="application/xml" Extension="xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml" PartName="/xl/workbook.xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml" PartName="/xl/sharedStrings.xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml" PartName="/xl/styles.xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" PartName="/xl/worksheets/sheet1.xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" PartName="/xl/worksheets/sheet2.xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml" PartName="/xl/pivotTables/pivotTable1.xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml" PartName="/xl/pivotCache/pivotCacheDefinition1.xml"/><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml" PartName="/xl/pivotCache/pivotCacheRecords1.xml"/></Types>",
+    "path": "[Content_Types].xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Id="rId0"/><Relationship Target="sharedStrings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Id="rId0"/><Relationship Target="worksheets/sheet1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Id="rId0"/><Relationship Target="worksheets/sheet2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Id="rId0"/><Relationship Target="pivotCache/pivotCacheDefinition1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Id="rId0"/></Relationships>",
+    "path": "xl/_rels/workbook.xml.rels",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId0" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords" Target="pivotCacheRecords1.xml"/></Relationships>",
+    "path": "xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?><pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId0" recordCount="48" createdVersion="3" refreshedVersion="3" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="A1:B49" sheet="Source Data"/></cacheSource><cacheFields count="2"><cacheField name="Region"><sharedItems count="4"><s v="West"/><s v="East"/><s v="North"/><s v="South"/></sharedItems></cacheField><cacheField name="Sales"><sharedItems containsSemiMixedTypes="0" containsNonDate="1" containsString="0" containsNumber="1"/></cacheField></cacheFields></pivotCacheDefinition>",
+    "path": "xl/pivotCache/pivotCacheDefinition1.xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?><pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="48"><r><x v="0"/><n v="120"/></r><r><x v="1"/><n v="90"/></r><r><x v="2"/><n v="75"/></r><r><x v="3"/><n v="105"/></r><r><x v="0"/><n v="180"/></r><r><x v="1"/><n v="60"/></r><r><x v="2"/><n v="95"/></r><r><x v="3"/><n v="130"/></r><r><x v="0"/><n v="145"/></r><r><x v="1"/><n v="110"/></r><r><x v="2"/><n v="80"/></r><r><x v="3"/><n v="90"/></r><r><x v="0"/><n v="90"/></r><r><x v="1"/><n v="135"/></r><r><x v="2"/><n v="115"/></r><r><x v="3"/><n v="80"/></r><r><x v="0"/><n v="210"/></r><r><x v="1"/><n v="75"/></r><r><x v="2"/><n v="125"/></r><r><x v="3"/><n v="155"/></r><r><x v="0"/><n v="135"/></r><r><x v="1"/><n v="125"/></r><r><x v="2"/><n v="70"/></r><r><x v="3"/><n v="100"/></r><r><x v="0"/><n v="160"/></r><r><x v="1"/><n v="80"/></r><r><x v="2"/><n v="90"/></r><r><x v="3"/><n v="145"/></r><r><x v="0"/><n v="125"/></r><r><x v="1"/><n v="150"/></r><r><x v="2"/><n v="105"/></r><r><x v="3"/><n v="115"/></r><r><x v="0"/><n v="175"/></r><r><x v="1"/><n v="95"/></r><r><x v="2"/><n v="85"/></r><r><x v="3"/><n v="165"/></r><r><x v="0"/><n v="110"/></r><r><x v="1"/><n v="140"/></r><r><x v="2"/><n v="110"/></r><r><x v="3"/><n v="85"/></r><r><x v="0"/><n v="155"/></r><r><x v="1"/><n v="100"/></r><r><x v="2"/><n v="100"/></r><r><x v="3"/><n v="120"/></r><r><x v="0"/><n v="195"/></r><r><x v="1"/><n v="115"/></r><r><x v="2"/><n v="130"/></r><r><x v="3"/><n v="140"/></r></pivotCacheRecords>",
+    "path": "xl/pivotCache/pivotCacheRecords1.xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId0" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>",
+    "path": "xl/pivotTables/_rels/pivotTable1.xml.rels",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?><pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="PivotTable1" cacheId="1" dataCaption="Values" compact="0" compactData="0" createdVersion="3" updatedVersion="3" minRefreshableVersion="3"><location ref="A1:B6" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"/><pivotFields count="2"><pivotField axis="axisRow" showAll="0"><items count="5"><item x="0"/><item x="1"/><item x="2"/><item x="3"/><item t="default"/></items></pivotField><pivotField dataField="1" showAll="0"/></pivotFields><rowFields count="1"><field x="0"/></rowFields><rowItems count="5"><i><x v="0"/></i><i><x v="1"/></i><i><x v="2"/></i><i><x v="3"/></i><i t="grand"><x/></i></rowItems><colItems count="1"><i><x/></i></colItems><dataFields count="1"><dataField name="Sum of Sales" fld="1" subtotal="sum"/></dataFields><pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1"/></pivotTableDefinition>",
+    "path": "xl/pivotTables/pivotTable1.xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="8" uniqueCount="8"><si><t>Region</t></si><si><t>Sales</t></si><si><t>West</t></si><si><t>East</t></si><si><t>North</t></si><si><t>South</t></si><si><t xml:space="preserve">Sum of Sales</t></si><si><t xml:space="preserve">Grand Total</t></si></sst>",
+    "path": "xl/sharedStrings.xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="0"/><fonts count="1"><font/></fonts><fills count="2"><fill/><fill><patternFill patternType="gray125"><fgColor rgb="FF333333"/><bgColor rgb="FF333333"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf borderId="0" fillId="0" fontId="0" numFmtId="0" xfId="0"/></cellStyleXfs><cellXfs count="1"><xf borderId="0" fillId="0" fontId="0" numFmtId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle builtinId="0" xfId="0" name="Normal"/></cellStyles><dxfs count="1"><dxf/></dxfs></styleSheet>",
+    "path": "xl/styles.xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Source Data" sheetId="1" r:id="rId0"/><sheet name="Pivot Summary" sheetId="2" r:id="rId0"/></sheets><definedNames/><pivotCaches><pivotCache r:id="rId0" cacheId="1"/></pivotCaches></workbook>",
+    "path": "xl/workbook.xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>",
+    "path": "xl/worksheets/_rels/sheet1.xml.rels",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="../pivotTables/pivotTable1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Id="rId0"/></Relationships>",
+    "path": "xl/worksheets/_rels/sheet2.xml.rels",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><dimension ref="A1:B49"/><sheetViews><sheetView workbookViewId="0"><pane/></sheetView></sheetViews><cols><col max="1" min="1" customWidth="1" width="20"/><col max="2" min="2" customWidth="1" width="18"/></cols><sheetData><row r="1"><c t="s" r="A1"><v>0</v></c><c t="s" r="B1"><v>0</v></c></row><row r="2"><c t="s" r="A2"><v>0</v></c><c r="B2"><v>0</v></c></row><row r="3"><c t="s" r="A3"><v>0</v></c><c r="B3"><v>0</v></c></row><row r="4"><c t="s" r="A4"><v>0</v></c><c r="B4"><v>0</v></c></row><row r="5"><c t="s" r="A5"><v>0</v></c><c r="B5"><v>0</v></c></row><row r="6"><c t="s" r="A6"><v>0</v></c><c r="B6"><v>0</v></c></row><row r="7"><c t="s" r="A7"><v>0</v></c><c r="B7"><v>0</v></c></row><row r="8"><c t="s" r="A8"><v>0</v></c><c r="B8"><v>0</v></c></row><row r="9"><c t="s" r="A9"><v>0</v></c><c r="B9"><v>0</v></c></row><row r="10"><c t="s" r="A10"><v>0</v></c><c r="B10"><v>0</v></c></row><row r="11"><c t="s" r="A11"><v>0</v></c><c r="B11"><v>0</v></c></row><row r="12"><c t="s" r="A12"><v>0</v></c><c r="B12"><v>0</v></c></row><row r="13"><c t="s" r="A13"><v>0</v></c><c r="B13"><v>0</v></c></row><row r="14"><c t="s" r="A14"><v>0</v></c><c r="B14"><v>0</v></c></row><row r="15"><c t="s" r="A15"><v>0</v></c><c r="B15"><v>0</v></c></row><row r="16"><c t="s" r="A16"><v>0</v></c><c r="B16"><v>0</v></c></row><row r="17"><c t="s" r="A17"><v>0</v></c><c r="B17"><v>0</v></c></row><row r="18"><c t="s" r="A18"><v>0</v></c><c r="B18"><v>0</v></c></row><row r="19"><c t="s" r="A19"><v>0</v></c><c r="B19"><v>0</v></c></row><row r="20"><c t="s" r="A20"><v>0</v></c><c r="B20"><v>0</v></c></row><row r="21"><c t="s" r="A21"><v>0</v></c><c r="B21"><v>0</v></c></row><row r="22"><c t="s" r="A22"><v>0</v></c><c r="B22"><v>0</v></c></row><row r="23"><c t="s" r="A23"><v>0</v></c><c r="B23"><v>0</v></c></row><row r="24"><c t="s" r="A24"><v>0</v></c><c r="B24"><v>0</v></c></row><row r="25"><c t="s" r="A25"><v>0</v></c><c r="B25"><v>0</v></c></row><row r="26"><c t="s" r="A26"><v>0</v></c><c r="B26"><v>0</v></c></row><row r="27"><c t="s" r="A27"><v>0</v></c><c r="B27"><v>0</v></c></row><row r="28"><c t="s" r="A28"><v>0</v></c><c r="B28"><v>0</v></c></row><row r="29"><c t="s" r="A29"><v>0</v></c><c r="B29"><v>0</v></c></row><row r="30"><c t="s" r="A30"><v>0</v></c><c r="B30"><v>0</v></c></row><row r="31"><c t="s" r="A31"><v>0</v></c><c r="B31"><v>0</v></c></row><row r="32"><c t="s" r="A32"><v>0</v></c><c r="B32"><v>0</v></c></row><row r="33"><c t="s" r="A33"><v>0</v></c><c r="B33"><v>0</v></c></row><row r="34"><c t="s" r="A34"><v>0</v></c><c r="B34"><v>0</v></c></row><row r="35"><c t="s" r="A35"><v>0</v></c><c r="B35"><v>0</v></c></row><row r="36"><c t="s" r="A36"><v>0</v></c><c r="B36"><v>0</v></c></row><row r="37"><c t="s" r="A37"><v>0</v></c><c r="B37"><v>0</v></c></row><row r="38"><c t="s" r="A38"><v>0</v></c><c r="B38"><v>0</v></c></row><row r="39"><c t="s" r="A39"><v>0</v></c><c r="B39"><v>0</v></c></row><row r="40"><c t="s" r="A40"><v>0</v></c><c r="B40"><v>0</v></c></row><row r="41"><c t="s" r="A41"><v>0</v></c><c r="B41"><v>0</v></c></row><row r="42"><c t="s" r="A42"><v>0</v></c><c r="B42"><v>0</v></c></row><row r="43"><c t="s" r="A43"><v>0</v></c><c r="B43"><v>0</v></c></row><row r="44"><c t="s" r="A44"><v>0</v></c><c r="B44"><v>0</v></c></row><row r="45"><c t="s" r="A45"><v>0</v></c><c r="B45"><v>0</v></c></row><row r="46"><c t="s" r="A46"><v>0</v></c><c r="B46"><v>0</v></c></row><row r="47"><c t="s" r="A47"><v>0</v></c><c r="B47"><v>0</v></c></row><row r="48"><c t="s" r="A48"><v>0</v></c><c r="B48"><v>0</v></c></row><row r="49"><c t="s" r="A49"><v>0</v></c><c r="B49"><v>0</v></c></row></sheetData></worksheet>",
+    "path": "xl/worksheets/sheet1.xml",
+  },
+  {
+    "content": "<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><dimension ref="A1:B6"/><sheetViews><sheetView workbookViewId="0"><pane/></sheetView></sheetViews><cols><col max="1" min="1" customWidth="1" width="20"/><col max="2" min="2" customWidth="1" width="22"/></cols><sheetData><row r="1"><c t="s" r="A1"><v>0</v></c><c t="s" r="B1"><v>0</v></c></row><row r="2"><c t="s" r="A2"><v>0</v></c><c r="B2"><v>0</v></c></row><row r="3"><c t="s" r="A3"><v>0</v></c><c r="B3"><v>0</v></c></row><row r="4"><c t="s" r="A4"><v>0</v></c><c r="B4"><v>0</v></c></row><row r="5"><c t="s" r="A5"><v>0</v></c><c r="B5"><v>0</v></c></row><row r="6"><c t="s" r="A6"><v>0</v></c><c r="B6"><v>0</v></c></row></sheetData></worksheet>",
+    "path": "xl/worksheets/sheet2.xml",
+  },
+]
+`;
