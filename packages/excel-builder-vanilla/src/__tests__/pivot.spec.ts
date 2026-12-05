@@ -122,3 +122,50 @@ it('exports the validated pivot worksheets even when their data and names change
   workbook.worksheets[1].data[1][1] = 100;
   expect(xmlParts(Buffer.concat([first.value!, ...(await Array.fromAsync(stream))]))).toEqual(expected);
 });
+
+it('writes complete cache records across XML chunk boundaries', async () => {
+  const rows: [string, number][] = Array.from({ length: 3000 }, (_, index) => [`Region ${index % 2}`, index]);
+  const workbook = createPivotWorkbook({ rowField: 'Region', valueField: 'Sales', rows });
+  const files = xmlParts(await createExcelFile(workbook, 'Uint8Array'));
+  const records = new DOMParser().parseFromString(files['xl/pivotCache/pivotCacheRecords1.xml'], 'application/xml');
+  const entries = records.querySelectorAll('r');
+  expect(records.querySelector('parsererror')).toBeNull();
+  expect(entries).toHaveLength(rows.length);
+  expect(entries[0].querySelector('n')?.getAttribute('v')).toBe('0');
+  expect(entries[2999].querySelector('n')?.getAttribute('v')).toBe('2999');
+});
+
+it('rejects sums that overflow even when each source value is finite', () => {
+  for (const labels of [
+    ['West', 'West'],
+    ['West', 'East'],
+  ]) {
+    expect(() =>
+      createPivotWorkbook({
+        rowField: 'Region',
+        valueField: 'Sales',
+        rows: [
+          [labels[0], Number.MAX_VALUE],
+          [labels[1], Number.MAX_VALUE],
+        ],
+      }),
+    ).toThrow('Pivot sum exceeds the numeric range.');
+  }
+});
+
+it('rejects a summary that exceeds the worksheet row limit', () => {
+  const rows: [string, number][] = Array.from({ length: 1_048_575 }, (_, index) => [`Group ${index}`, 1]);
+  expect(() => createPivotWorkbook({ rowField: 'Region', valueField: 'Sales', rows })).toThrow(
+    'The pivot summary exceeds the worksheet row limit.',
+  );
+}, 60_000);
+
+it('rejects export when either generated worksheet is removed', async () => {
+  for (const index of [0, 1]) {
+    const workbook = createPivotWorkbook({ rowField: 'Region', valueField: 'Sales', rows: [['West', 1]] });
+    workbook.worksheets.splice(index, 1);
+    await expect(createExcelFile(workbook, 'Uint8Array')).rejects.toThrow(
+      'Pivot source and summary worksheets must remain in the workbook.',
+    );
+  }
+});
