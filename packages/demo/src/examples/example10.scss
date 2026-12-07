@@ -3,6 +3,10 @@
     font-size: 20px;
   }
   tr {
+    th,
+    td {
+      font-style: italic;
+    }
     th {
       font-weight: normal;
       span.fa {
@@ -12,12 +16,6 @@
     }
     td:last-child {
       text-align: right;
-    }
-  }
-  tr {
-    th,
-    td {
-      font-style: italic;
     }
   }
 }
