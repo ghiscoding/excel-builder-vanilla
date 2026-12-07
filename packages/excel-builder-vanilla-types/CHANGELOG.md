@@ -4,6 +4,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.4.0](https://github.com/ghiscoding/excel-builder-vanilla/compare/v5.3.1...v5.4.0) (2026-12-07)
+
+### Features
+
+* add optional PivotTable plugin ([#245](https://github.com/ghiscoding/excel-builder-vanilla/issues/245)) ([e291a39](https://github.com/ghiscoding/excel-builder-vanilla/commit/e291a3981708bc0b4fc67cdeff26d9c31df33887)) - by @ghiscoding
+
 ## [5.3.1](https://github.com/ghiscoding/excel-builder-vanilla/compare/v5.3.0...v5.3.1) (2026-10-05)
 
 ### Bug Fixes
