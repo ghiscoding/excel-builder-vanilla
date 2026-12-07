@@ -18,6 +18,7 @@
 - [Tables](tables.md)
 - [Theming Tables](theming-tables.md)
 - [Tables Summaries](tables-summaries.md)
+- [PivotTable Plugin](pivot-tables.md)
 - [Adding Headers/Footers to a Worksheet](worksheet-headers-footers.md)
 - [Inserting Images](inserting-pictures.md)
 - [Inserting Charts](inserting-charts.md)

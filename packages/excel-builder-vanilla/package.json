@@ -41,6 +41,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./pivot": {
+      "types": "./dist/pivot.d.ts",
+      "default": "./dist/pivot.js"
+    },
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",

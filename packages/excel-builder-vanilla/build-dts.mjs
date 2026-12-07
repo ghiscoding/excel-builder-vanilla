@@ -6,20 +6,23 @@ import { dts } from 'rolldown-plugin-dts';
 import { prepareDeclarations } from './declaration-utils.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const bundle = await rolldown({
-  cwd: root,
-  input: join(root, 'src/index.ts'),
-  external: ['fflate'],
-  plugins: [dts({ cwd: root, tsconfig: join(root, 'tsconfig.json'), generator: 'tsgo', emitDtsOnly: true, sourcemap: false })],
-});
-try {
-  const { output } = await bundle.generate({ dir: join(root, 'dist'), format: 'es', entryFileNames: '[name].js' });
-  if (output.length !== 1 || output[0].type !== 'chunk' || output[0].fileName !== 'index.d.ts') {
-    throw new Error('Expected a single index.d.ts declaration bundle');
+await mkdir(join(root, 'dist'), { recursive: true });
+for (const entry of ['index', 'pivot']) {
+  const filename = `${entry}.d.ts`;
+  const bundle = await rolldown({
+    cwd: root,
+    input: join(root, `src/${entry}.ts`),
+    external: ['fflate', './index.js'],
+    plugins: [dts({ cwd: root, tsconfig: join(root, 'tsconfig.json'), generator: 'tsgo', emitDtsOnly: true, sourcemap: false })],
+  });
+  try {
+    const { output } = await bundle.generate({ dir: join(root, 'dist'), format: 'es', entryFileNames: '[name].js' });
+    if (output.length !== 1 || output[0].type !== 'chunk' || output[0].fileName !== filename) {
+      throw new Error(`Expected a single ${filename} declaration bundle`);
+    }
+    const declarations = entry === 'index' ? prepareDeclarations(output[0].code) : prepareDeclarations(output[0].code, []);
+    await writeFile(join(root, 'dist', filename), declarations);
+  } finally {
+    await bundle.close();
   }
-  const declarations = prepareDeclarations(output[0].code);
-  await mkdir(join(root, 'dist'), { recursive: true });
-  await writeFile(join(root, 'dist/index.d.ts'), declarations);
-} finally {
-  await bundle.close();
 }
