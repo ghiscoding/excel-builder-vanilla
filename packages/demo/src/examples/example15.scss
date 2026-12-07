@@ -1,17 +1,17 @@
 .example15 {
-  .table.header {
-    tr th:last-child {
-      font-size: 18px;
-      text-decoration: underline;
-      text-align: right;
-    }
-  }
-
   tr {
     th {
       font-weight: normal;
     }
     td:last-child {
+      text-align: right;
+    }
+  }
+
+  .table.header {
+    tr th:last-child {
+      font-size: 18px;
+      text-decoration: underline;
       text-align: right;
     }
   }
