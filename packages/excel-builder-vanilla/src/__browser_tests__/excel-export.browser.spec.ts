@@ -121,7 +121,7 @@ const exportContracts: Record<string, ExportContract> = {
   },
   'example20:export-pivot-table': {
     filename: 'Workbook-PivotTable.xlsx',
-    sheetNames: ['Source Data', 'Pivot Summary'],
+    sheetNames: ['Pivot Summary', 'Source Data'],
     text: ['Region', 'Sum of Sales'],
     paths: ['xl/pivotTables/pivotTable1.xml', 'xl/pivotCache/pivotCacheDefinition1.xml', 'xl/pivotCache/pivotCacheRecords1.xml'],
   },

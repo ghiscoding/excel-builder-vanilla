@@ -61,7 +61,6 @@ function* chunkXml(fragments: Iterable<string>) {
 }
 
 class PivotWorkbook extends Workbook {
-  private readonly _records: [groupIndex: number, value: number][] = [];
   private readonly _groups = new Map<string, { index: number; sum: number }>();
   private readonly _cacheRelationship: string;
   private readonly _sourceSheetName: string;
@@ -103,19 +102,22 @@ class PivotWorkbook extends Workbook {
 
     let total = 0;
     const sourceRows: [string, string | number][] = [[rowField, valueField]];
-    const caseVariants = new Map<string, string>();
+    const labelKeys = new Set<string>();
     for (const [label, value] of rows) {
-      if (!isPivotText(label) || !Number.isFinite(value)) {
-        throw new Error('Pivot source rows require a nonempty text label without control characters and a finite number.');
+      if (!Number.isFinite(value)) {
+        throw new Error('Pivot source rows require a finite number.');
       }
-      const normalized = pivotLabelKey(label);
-      const existing = caseVariants.get(normalized);
-      if (existing !== undefined && existing !== label) {
-        throw new Error('Pivot labels that differ only by case are not supported.');
-      }
-      caseVariants.set(normalized, label);
       let group = this._groups.get(label);
       if (!group) {
+        // Validate each distinct label once; repeated labels were already checked.
+        const key = isPivotText(label) ? pivotLabelKey(label) : undefined;
+        if (key === undefined) {
+          throw new Error('Pivot source rows require a nonempty text label without control characters.');
+        }
+        if (labelKeys.has(key)) {
+          throw new Error('Pivot labels that differ only by case are not supported.');
+        }
+        labelKeys.add(key);
         group = { index: this._groups.size, sum: 0 };
         this._groups.set(label, group);
       }
@@ -124,30 +126,40 @@ class PivotWorkbook extends Workbook {
       if (!Number.isFinite(group.sum) || !Number.isFinite(total)) {
         throw new RangeError('Pivot sum exceeds the numeric range.');
       }
-      this._records.push([group.index, value]);
       sourceRows.push([label, value]);
     }
     if (this._groups.size + 2 > 1_048_576) {
       throw new RangeError('The pivot summary exceeds the worksheet row limit.');
     }
 
+    // The worksheets share these frozen rows, so the pivot cache cannot drift from the exported cells.
+    const summaryRows: (string | number)[][] = [
+      [rowField, this._dataCaption],
+      ...Array.from(this._groups, ([label, group]): [string, number] => [label, group.sum]),
+      ['Grand Total', total],
+    ];
+    for (const rowSet of [sourceRows, summaryRows]) {
+      for (const row of rowSet) {
+        Object.freeze(row);
+      }
+      Object.freeze(rowSet);
+    }
+    this._sourceRows = sourceRows;
+    this._summaryRows = summaryRows;
+
     const source = this.createWorksheet({ name: this._sourceSheetName });
     this._source = source;
-    this._sourceRows = sourceRows;
-    source.setData(sourceRows.map(row => [...row]));
+    source.setData(sourceRows);
     source.setColumns([{ width: 20 }, { width: 18 }]);
-    this.addWorksheet(source);
 
     const summary = this.createWorksheet({ name: 'Pivot Summary' });
     this._summary = summary;
-    this._summaryRows = [
-      [rowField, this._dataCaption],
-      ...Array.from(this._groups, ([label, group]) => [label, group.sum]),
-      ['Grand Total', total],
-    ];
-    summary.setData(this._summaryRows.map(row => [...row]));
+    summary.setData(summaryRows);
     summary.setColumns([{ width: 20 }, { width: 22 }]);
+
+    // The PivotTable sheet opens first, like Excel's own "New Worksheet" destination.
     this.addWorksheet(summary);
+    this.addWorksheet(source);
 
     this._cacheRelationship = addPartRelationship(this.relations, 'pivotCacheDefinition', cachePart);
     // The destination worksheet links to the PivotTable through an implicit package relationship.
@@ -190,28 +202,17 @@ class PivotWorkbook extends Workbook {
     if (!this.worksheets.includes(this._source) || !this.worksheets.includes(this._summary)) {
       throw new Error('Pivot source and summary worksheets must remain in the workbook.');
     }
-    const pivotSheets = [
-      [this._source, this._sourceRows],
-      [this._summary, this._summaryRows],
-    ] as const;
-    for (const [sheet, expected] of pivotSheets) {
-      if (
-        sheet.data.length !== expected.length ||
-        expected.some(
-          (row, index) => row.length !== sheet.data[index]?.length || row.some((cell, column) => cell !== sheet.data[index][column]),
-        )
-      ) {
-        throw new Error('Pivot source and summary data cannot be edited after creation. Create a new pivot workbook.');
-      }
+    // The frozen rows cannot be edited in place, so only replacing a worksheet's data array can desynchronize the cache.
+    if (this._source.data !== this._sourceRows || this._summary.data !== this._summaryRows) {
+      throw new Error('Pivot source and summary data cannot be replaced after creation. Create a new pivot workbook.');
     }
     if (this._source.name !== this._sourceSheetName || this._summary.name !== 'Pivot Summary') {
       throw new Error('Pivot source and summary worksheets cannot be renamed after creation.');
     }
-    // Snapshot the worksheets that feed the pivot before yielding control to the exporter.
-    const worksheets = this.worksheets.map(sheet => {
-      const pivotSheet = pivotSheets.find(([original]) => original === sheet);
-      return pivotSheet ? Object.assign(Object.create(Object.getPrototypeOf(sheet)), sheet, { data: pivotSheet[1] }) : sheet;
-    });
+    // Snapshot the pivot worksheets so a rename during incremental export cannot desynchronize the cache.
+    const worksheets = this.worksheets.map(sheet =>
+      sheet === this._source || sheet === this._summary ? Object.assign(Object.create(Object.getPrototypeOf(sheet)), sheet) : sheet,
+    );
     const snapshot: Workbook = Object.assign(Object.create(Object.getPrototypeOf(this)), this, { worksheets });
     yield* super.generateFileEntries.call(snapshot);
     yield [`/xl/${tablePart}`, chunkXml(this._tableXml())];
@@ -222,8 +223,8 @@ class PivotWorkbook extends Workbook {
   }
 
   private *_cacheXml() {
-    yield `${XMLDOM.declaration}<pivotCacheDefinition xmlns="${ns}" xmlns:r="${relNs}" r:id="rId1" recordCount="${this._records.length}" createdVersion="3" refreshedVersion="3" minRefreshableVersion="3">`;
-    yield `<cacheSource type="worksheet"><worksheetSource ref="A1:B${this._records.length + 1}" sheet="${htmlEscape(this._sourceSheetName)}"/></cacheSource>`;
+    yield `${XMLDOM.declaration}<pivotCacheDefinition xmlns="${ns}" xmlns:r="${relNs}" r:id="rId1" recordCount="${this._sourceRows.length - 1}" createdVersion="3" refreshedVersion="3" minRefreshableVersion="3">`;
+    yield `<cacheSource type="worksheet"><worksheetSource ref="A1:B${this._sourceRows.length}" sheet="${htmlEscape(this._sourceSheetName)}"/></cacheSource>`;
     yield `<cacheFields count="2"><cacheField name="${htmlEscape(this._rowField)}"><sharedItems count="${this._groups.size}">`;
     for (const label of this._groups.keys()) {
       yield `<s v="${htmlEscape(label)}"/>`;
@@ -232,9 +233,10 @@ class PivotWorkbook extends Workbook {
   }
 
   private *_recordXml() {
-    yield `${XMLDOM.declaration}<pivotCacheRecords xmlns="${ns}" count="${this._records.length}">`;
-    for (const [index, value] of this._records) {
-      yield `<r><x v="${index}"/><n v="${value}"/></r>`;
+    const rows = this._sourceRows;
+    yield `${XMLDOM.declaration}<pivotCacheRecords xmlns="${ns}" count="${rows.length - 1}">`;
+    for (let row = 1; row < rows.length; row++) {
+      yield `<r><x v="${this._groups.get(rows[row][0] as string)!.index}"/><n v="${rows[row][1]}"/></r>`;
     }
     yield '</pivotCacheRecords>';
   }
