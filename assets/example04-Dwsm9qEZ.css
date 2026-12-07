@@ -1,0 +1,1 @@
+.example04 tr th:first-child{color:red;border:1px solid red;border-right-style:dashed}.example04 tr th:nth-child(2){border-left:0}.example04 tr td:last-child{text-align:right}
