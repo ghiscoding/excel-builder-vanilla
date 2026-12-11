@@ -283,6 +283,10 @@ export class Worksheet {
   ) {
     for (let column = 0; column < row.length; column++) {
       const raw = row[column];
+      // Leave missing cells empty instead of writing "null" or "undefined" as text.
+      if (raw === null || raw === undefined) {
+        continue;
+      }
       const wrapped = raw !== null && typeof raw === 'object' && !(raw instanceof Date);
       const metadata = wrapped ? (raw as ExcelColumnMetadata).metadata : undefined;
       let value = wrapped ? (raw as ExcelColumnMetadata).value : raw;

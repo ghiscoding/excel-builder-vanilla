@@ -33,9 +33,9 @@ export default class Example20 {
 
   private exportWorkbook = () => {
     const workbook = createPivotWorkbook({
-      rowField: 'Region',
-      valueField: 'Sales',
-      rows: sales,
+      source: { columns: ['Region', 'Sales'], rows: sales },
+      rowFields: ['Region'],
+      values: [{ field: 'Sales' }],
     });
     return downloadExcelFile(workbook, 'Workbook-PivotTable.xlsx');
   };

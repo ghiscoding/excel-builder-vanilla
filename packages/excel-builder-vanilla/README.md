@@ -42,7 +42,7 @@ downloadExcelFile(artistWorkbook, 'Artist WB.xlsx');
 
 ### PivotTable plugin
 
-Import `createPivotWorkbook` from `excel-builder-vanilla/pivot` to create a native PivotTable that sums a numeric field by a text field. Pass the result to the standard export APIs. See [Example 20](https://ghiscoding.github.io/excel-builder-vanilla/#/example20).
+Import `createPivotWorkbook` from `excel-builder-vanilla/pivot` to create a native, refreshable PivotTable with multiple row, column, filter, and value fields, date grouping, and layout options. Pass the result to the standard export APIs. See [Example 20](https://ghiscoding.github.io/excel-builder-vanilla/#/example20) and the [PivotTable documentation](https://github.com/ghiscoding/excel-builder-vanilla/blob/main/docs/pivot-tables.md).
 
 ### Large exports and streams
 

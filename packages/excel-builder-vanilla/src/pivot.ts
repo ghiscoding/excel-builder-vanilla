@@ -1,4 +1,23 @@
-import { htmlEscape, type RelationshipManager, Util, uniqueId, Workbook, XMLDOM } from './index.js';
+import {
+  type ExcelColumnMetadata,
+  htmlEscape,
+  type RelationshipManager,
+  Util,
+  uniqueId,
+  Workbook,
+  type Worksheet,
+  XMLDOM,
+} from './index.js';
+import type {
+  PivotAggregator,
+  PivotAxisField,
+  PivotDateGrouping,
+  PivotFilterField,
+  PivotTableSource,
+  PivotValueField,
+  PivotWorkbookOptions,
+  PivotWorksheetSource,
+} from './pivot-interfaces.js';
 
 const tablePart = 'pivotTables/pivotTable1.xml';
 const cachePart = 'pivotCache/pivotCacheDefinition1.xml';
@@ -6,17 +25,88 @@ const recordsPart = 'pivotCache/pivotCacheRecords1.xml';
 const cacheId = 1;
 const ns = Util.schemas.spreadsheetml;
 const relNs = Util.schemas.relationships;
+const maxSheetRows = 1_048_576;
+const maxSheetColumns = 16_384;
+// Excel's reserved baseItem values for "(previous)" and "(next)".
+const previousItem = 1_048_828;
+const nextItem = 1_048_829;
+const dateNumberFormatId = 14;
+const percentNumberFormatId = 10;
+const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const leapMonthDays = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-export interface PivotWorkbookOptions {
-  /** Name of the worksheet used as the PivotTable refresh source. Defaults to Source Data. */
-  sourceSheetName?: string;
-  /** Source column header for the text labels. */
-  rowField: string;
-  /** Source column header for the numeric values to sum. */
-  valueField: string;
-  /** Source rows in worksheet order. Labels must be nonempty and values finite. */
-  rows: ReadonlyArray<readonly [label: string, value: number]>;
+export type {
+  PivotAggregator,
+  PivotAxisField,
+  PivotCellValue,
+  PivotDateGrouping,
+  PivotFilterField,
+  PivotShowDataAs,
+  PivotTableSource,
+  PivotValueField,
+  PivotWorkbookOptions,
+  PivotWorksheetSource,
+} from './pivot-interfaces.js';
+
+const dateGroupOrder: PivotDateGrouping[] = ['years', 'quarters', 'months', 'days'];
+
+type ItemKind = 'n' | 's' | 'b' | 'd' | 'm';
+type SheetCell = string | number | boolean | null | ExcelColumnMetadata;
+
+interface PivotItem {
+  kind: ItemKind;
+  /** Dates hold their Excel serial number. */
+  value: string | number | boolean | null;
 }
+
+interface CacheField {
+  name: string;
+  items: PivotItem[];
+  keys: Map<string, number>;
+  /** Item index for each record. */
+  records: Uint32Array;
+  kinds: Set<ItemKind>;
+  longText: boolean;
+  enumerated: boolean;
+  group?: { base: number; by: PivotDateGrouping; start: number; end: number };
+  parent?: number;
+  /** Item indexes in display order. */
+  order?: number[];
+  /** Display position for each item index. */
+  positions?: Int32Array;
+  sort?: 'ascending' | 'descending';
+}
+
+interface ValueSpec {
+  field: number;
+  aggregator: PivotAggregator;
+  caption: string;
+  styleId?: number;
+  numFmtId?: number;
+  showDataAs?: 'percentOfTotal' | 'percentOfRow' | 'percentOfCol' | 'difference' | 'runTotal';
+  baseField?: number;
+  baseItem?: number;
+}
+
+interface AxisLine {
+  type?: 'default' | 'grand';
+  r: number;
+  x: number[];
+  i: number;
+  /** Aggregate key, or `null` for label-only lines. */
+  key: string | null;
+  data: number;
+  labels: [position: number, value: SheetCell][];
+}
+
+const aggregatorNames: Record<PivotAggregator, string> = {
+  sum: 'Sum',
+  count: 'Count',
+  average: 'Average',
+  min: 'Min',
+  max: 'Max',
+  countNums: 'Count',
+};
 
 function addPartRelationship(relations: RelationshipManager, type: string, target: string) {
   const id = uniqueId('rId');
@@ -28,14 +118,13 @@ function partRelationships(type: string, target: string) {
   return `${XMLDOM.declaration}<Relationships xmlns="${Util.schemas.relationshipPackage}"><Relationship Id="rId1" Type="${relNs}/${type}" Target="${target}"/></Relationships>`;
 }
 
-function isPivotText(value: string) {
-  return (
-    typeof value === 'string' &&
-    value.length <= 32767 &&
-    value.trim().length > 0 &&
-    !/[\p{Cc}\p{Cs}\uFFFE\uFFFF]/u.test(value) &&
-    !/_x[0-9a-f]{4}_/iu.test(value)
-  );
+/** Text that the cache can store without XML escapes or characters that Excel rejects. */
+function isStorableText(value: string) {
+  return value.length <= 32767 && !/[\p{Cc}\p{Cs}\uFFFE\uFFFF]/u.test(value) && !/_x[0-9a-f]{4}_/iu.test(value);
+}
+
+function isPivotText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && isStorableText(value);
 }
 
 function pivotLabelKey(value: string) {
@@ -44,6 +133,19 @@ function pivotLabelKey(value: string) {
   return value
     .replace(/[^\p{ASCII}]/gu, character => (character === 'ı' ? character : character.toLowerCase().toUpperCase()))
     .toLowerCase();
+}
+
+function validateSheetName(name: unknown, kind: string, reserved: string[]): asserts name is string {
+  if (
+    !isPivotText(name) ||
+    name.length > 31 ||
+    /[\\/?*:[\]]/.test(name) ||
+    name.startsWith("'") ||
+    name.endsWith("'") ||
+    reserved.includes(name.toLowerCase())
+  ) {
+    throw new Error(`Invalid PivotTable ${kind} worksheet name.`);
+  }
 }
 
 function* chunkXml(fragments: Iterable<string>) {
@@ -60,112 +162,1052 @@ function* chunkXml(fragments: Iterable<string>) {
   }
 }
 
-class PivotWorkbook extends Workbook {
-  private readonly _groups = new Map<string, { index: number; sum: number }>();
-  private readonly _cacheRelationship: string;
-  private readonly _sourceSheetName: string;
-  private readonly _rowField: string;
-  private readonly _valueField: string;
-  private readonly _dataCaption: string;
-  private readonly _source: ReturnType<Workbook['createWorksheet']>;
-  private readonly _summary: ReturnType<Workbook['createWorksheet']>;
-  private readonly _sourceRows: [string, string | number][];
-  private readonly _summaryRows: (string | number)[][];
+function serialToDate(serial: number) {
+  return new Date(Math.round((serial - 25569) * 86_400_000));
+}
 
-  constructor({ rowField, valueField, rows, sourceSheetName = 'Source Data' }: PivotWorkbookOptions) {
+function isoDate(serial: number) {
+  return serialToDate(serial).toISOString().slice(0, 19);
+}
+
+function shortDate(serial: number) {
+  const date = serialToDate(serial);
+  return `${date.getUTCMonth() + 1}/${date.getUTCDate()}/${date.getUTCFullYear()}`;
+}
+
+function itemKey(kind: ItemKind, value: unknown) {
+  return kind === 'm' ? 'm' : `${kind}${String(value)}`;
+}
+
+/** Converts a source cell to a cache item. Dates use the worksheet's local time offset when supplied. */
+function toItem(raw: unknown, dateOffset?: number): PivotItem {
+  let value = raw;
+  let type: string | undefined;
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    type = (value as ExcelColumnMetadata).metadata?.type;
+    value = (value as ExcelColumnMetadata).value;
+  }
+  if (type === 'formula') {
+    throw new Error('Pivot worksheet sources cannot contain formulas.');
+  }
+  if (value === null || value === undefined || value === '') {
+    return { kind: 'm', value: null };
+  }
+  if (type === 'date' || value instanceof Date) {
+    const time = value instanceof Date ? value.getTime() : Number(value);
+    const offset = dateOffset ?? (value instanceof Date ? value.getTimezoneOffset() * 60_000 : 0);
+    const serial = value instanceof Date ? 25569 + (time - offset) / 86_400_000 : time;
+    if (!Number.isFinite(serial) || serial < 1 || serial >= 2_958_466) {
+      throw new RangeError('Pivot source dates must be valid dates between 1900 and 9999.');
+    }
+    return { kind: 'd', value: serial };
+  }
+  if (type === 'number' || (type === undefined && typeof value === 'number')) {
+    if (!Number.isFinite(Number(value))) {
+      throw new Error('Pivot source numbers must be finite.');
+    }
+    return { kind: 'n', value: Number(value) };
+  }
+  if (type === 'boolean' || (type === undefined && typeof value === 'boolean')) {
+    return { kind: 'b', value: Boolean(value) };
+  }
+  if (type === undefined && typeof value !== 'string') {
+    throw new TypeError('Pivot source cells must be strings, numbers, booleans, Dates, or null.');
+  }
+  const text = String(value);
+  if (!isStorableText(text)) {
+    throw new Error('Pivot source text must not contain control characters or Excel escape sequences such as _x0041_.');
+  }
+  return { kind: 's', value: text };
+}
+
+function columnNumber(letters: string) {
+  let column = 0;
+  for (const letter of letters.toUpperCase()) {
+    column = column * 26 + letter.charCodeAt(0) - 64;
+  }
+  return column;
+}
+
+function parseRange(range: string) {
+  const match = /^\$?([A-Z]{1,3})\$?(\d{1,7}):\$?([A-Z]{1,3})\$?(\d{1,7})$/i.exec(range.trim());
+  const bounds = match && {
+    left: columnNumber(match[1]),
+    top: Number(match[2]),
+    right: columnNumber(match[3]),
+    bottom: Number(match[4]),
+  };
+  if (
+    !bounds ||
+    bounds.top < 1 ||
+    bounds.left > bounds.right ||
+    bounds.top >= bounds.bottom ||
+    bounds.right > maxSheetColumns ||
+    bounds.bottom > maxSheetRows
+  ) {
+    throw new Error(`Invalid PivotTable source range "${range}". Use a range such as A1:F100 with a header row and data rows.`);
+  }
+  return bounds;
+}
+
+function compareItems(a: PivotItem, b: PivotItem, collator: Intl.Collator) {
+  const rank = (item: PivotItem) => ({ n: 0, d: 0, s: 1, b: 2, m: 3 })[item.kind];
+  const difference = rank(a) - rank(b);
+  if (difference !== 0) {
+    return difference;
+  }
+  if (a.kind === 's') {
+    return collator.compare(a.value as string, b.value as string);
+  }
+  return Number(a.value) - Number(b.value);
+}
+
+function dateGroupLabels(by: PivotDateGrouping, start: number, end: number) {
+  const labels = [`<${shortDate(start)}`];
+  if (by === 'years') {
+    for (let year = serialToDate(start).getUTCFullYear(); year <= serialToDate(end - 1).getUTCFullYear(); year++) {
+      labels.push(String(year));
+    }
+  } else if (by === 'quarters') {
+    labels.push('Qtr1', 'Qtr2', 'Qtr3', 'Qtr4');
+  } else if (by === 'months') {
+    labels.push(...monthNames);
+  } else {
+    leapMonthDays.forEach((days, month) => {
+      for (let day = 1; day <= days; day++) {
+        labels.push(`${day}-${monthNames[month]}`);
+      }
+    });
+  }
+  labels.push(`>${shortDate(end)}`);
+  return labels;
+}
+
+function dateGroupIndex(by: PivotDateGrouping, serial: number, start: number) {
+  const date = serialToDate(Math.floor(serial));
+  const month = date.getUTCMonth();
+  if (by === 'years') {
+    return date.getUTCFullYear() - serialToDate(start).getUTCFullYear() + 1;
+  }
+  if (by === 'quarters') {
+    return Math.floor(month / 3) + 1;
+  }
+  if (by === 'months') {
+    return month + 1;
+  }
+  return leapMonthDays.slice(0, month).reduce((sum, days) => sum + days, 0) + date.getUTCDate();
+}
+
+function commonPrefix(a: number[], b: number[]) {
+  let length = 0;
+  while (length < a.length && length < b.length && a[length] === b[length]) {
+    length++;
+  }
+  return length;
+}
+
+class PivotWorkbook extends Workbook {
+  private readonly _cacheRelationship: string;
+  private readonly _summaryName: string;
+  private readonly _sourceName: string;
+  private readonly _activeSheet?: string;
+  private readonly _refreshOnLoad: boolean;
+  private readonly _source: Worksheet;
+  private readonly _summary: Worksheet;
+  private readonly _sourceRows?: SheetCell[][];
+  private readonly _summaryRows: SheetCell[][];
+  private readonly _external?: { worksheet: Worksheet; left: number; top: number; dateOffset: number };
+  /** Source columns holding unstyled Date cells in a caller-owned worksheet. */
+  private readonly _externalDates = new Set<number>();
+  private readonly _sourceRef: string;
+  private readonly _recordCount: number;
+  private readonly _fields: CacheField[] = [];
+  private readonly _values: ValueSpec[] = [];
+  private readonly _rowAxis: number[] = [];
+  private readonly _columnAxis: number[] = [];
+  private readonly _pageFields: { field: number; selected?: Set<number> }[] = [];
+  private readonly _dataOnRows: boolean = false;
+  private readonly _layout: 'compact' | 'outline' | 'tabular';
+  private readonly _subtotals: 'top' | 'bottom' | 'none';
+  private readonly _grandRow: boolean;
+  private readonly _grandColumn: boolean;
+  private readonly _blankLabel: string;
+  private readonly _rowLines: AxisLine[] = [];
+  private readonly _columnLines: AxisLine[] = [];
+  private readonly _location: string;
+  private readonly _firstDataRow: number;
+  private readonly _firstDataCol: number;
+  private _dateStyle?: number;
+
+  constructor(options: PivotWorkbookOptions) {
     super();
-    if (
-      !isPivotText(sourceSheetName) ||
-      sourceSheetName.length > 31 ||
-      /[\\/?*:[\]]/.test(sourceSheetName) ||
-      sourceSheetName.startsWith("'") ||
-      sourceSheetName.endsWith("'") ||
-      ['pivot summary', 'history'].includes(sourceSheetName.toLowerCase())
-    ) {
-      throw new Error('Invalid PivotTable source worksheet name.');
+    this._refreshOnLoad = !!options.refreshOnLoad;
+    const summaryName = options.summarySheetName ?? 'Pivot Summary';
+    validateSheetName(summaryName, 'summary', ['history']);
+    this._summaryName = summaryName;
+    const source = options.source as Partial<PivotTableSource & PivotWorksheetSource>;
+    if (source?.worksheet && options.sourceSheetName !== undefined) {
+      throw new Error('sourceSheetName cannot be combined with a worksheet source. Name the worksheet instead.');
     }
-    this._sourceSheetName = sourceSheetName;
-    if (!isPivotText(rowField) || !isPivotText(valueField) || pivotLabelKey(rowField) === pivotLabelKey(valueField)) {
-      throw new Error('Pivot source headers must be nonempty, distinct text without control characters.');
+    this._sourceName = source?.worksheet ? source.worksheet.name : (options.sourceSheetName ?? 'Source Data');
+    validateSheetName(this._sourceName, 'source', [summaryName.toLowerCase(), 'history']);
+
+    // Read the header row and the source cells.
+    let headers: unknown[];
+    let rows: ReadonlyArray<ReadonlyArray<unknown>>;
+    let dateOffset: number | undefined;
+    let width: number;
+    if (source?.worksheet) {
+      const worksheet = source.worksheet;
+      const data = worksheet.data;
+      const bounds = parseRange(
+        source.range ?? `A1:${Util.positionToLetterRef(Math.max(1, ...data.map(row => row.length)), Math.max(2, data.length))}`,
+      );
+      width = bounds.right - bounds.left + 1;
+      const slice = (row?: readonly unknown[]) => Array.from({ length: width }, (_, column) => row?.[bounds.left - 1 + column]);
+      headers = slice(data[bounds.top - 1]);
+      rows = data.slice(bounds.top, bounds.bottom).map(slice);
+      while (rows.length < bounds.bottom - bounds.top) {
+        (rows as unknown[][]).push(slice());
+      }
+      // Match the worksheet's own Date conversion so the cache agrees with the exported cells.
+      // biome-ignore lint/complexity/useLiteralKeys: The offset is a private Worksheet member.
+      dateOffset = worksheet['_timezoneOffset'];
+      this._external = { worksheet, left: bounds.left, top: bounds.top, dateOffset: dateOffset ?? 0 };
+      this._sourceRef = `${Util.positionToLetterRef(bounds.left, bounds.top)}:${Util.positionToLetterRef(bounds.right, bounds.bottom)}`;
+    } else {
+      if (!source || !Array.isArray(source.columns) || !Array.isArray(source.rows)) {
+        throw new TypeError('A pivot source requires columns and rows, or a worksheet.');
+      }
+      headers = [...source.columns];
+      rows = source.rows;
+      width = headers.length;
+      this._sourceRef = `A1:${Util.positionToLetterRef(Math.max(width, 1), rows.length + 1)}`;
     }
-    if (rows.length === 0 || rows.length >= 1_048_576) {
+    const headerKeys = new Map<string, number>();
+    for (const [index, header] of headers.entries()) {
+      const key = isPivotText(header) ? pivotLabelKey(header) : undefined;
+      if (key === undefined || headerKeys.has(key)) {
+        throw new Error('Pivot source headers must be nonempty, distinct text without control characters.');
+      }
+      headerKeys.set(key, index);
+    }
+    if (width === 0 || width > maxSheetColumns) {
+      throw new RangeError('A pivot source requires 1 to 16,384 columns.');
+    }
+    if (rows.length === 0 || rows.length >= maxSheetRows) {
       throw new RangeError('A pivot workbook requires 1 to 1,048,575 source rows.');
     }
+    this._recordCount = rows.length;
 
-    this._rowField = rowField;
-    this._valueField = valueField;
-    const caption = `Sum of ${valueField}`;
-    this._dataCaption = pivotLabelKey(caption) === pivotLabelKey(rowField) ? `${caption} (Total)` : caption;
-    if (!isPivotText(this._dataCaption)) {
-      throw new Error('Pivot value caption exceeds the supported text length.');
+    // Build one cache field per source column with its distinct items in first-seen order.
+    for (const header of headers as string[]) {
+      this._fields.push({
+        name: header,
+        items: [],
+        keys: new Map(),
+        records: new Uint32Array(rows.length),
+        kinds: new Set(),
+        longText: false,
+        enumerated: false,
+      });
+    }
+    const sourceRows: SheetCell[][] | undefined = source?.worksheet ? undefined : [headers as string[]];
+    for (let row = 0; row < rows.length; row++) {
+      const cells = rows[row];
+      if (!Array.isArray(cells)) {
+        throw new TypeError('Pivot source rows must be arrays.');
+      }
+      if (cells.length > width) {
+        throw new Error('Pivot source rows cannot have more cells than there are columns.');
+      }
+      const sheetRow: SheetCell[] | undefined = sourceRows && [];
+      for (let column = 0; column < width; column++) {
+        const item = toItem(cells[column], dateOffset);
+        if (this._external && cells[column] instanceof Date) {
+          this._externalDates.add(column);
+          this._ensureDateStyle();
+        }
+        const field = this._fields[column];
+        const key = itemKey(item.kind, item.value);
+        let index = field.keys.get(key);
+        if (index === undefined) {
+          index = field.items.length;
+          field.items.push(item);
+          field.keys.set(key, index);
+          field.kinds.add(item.kind);
+          if (item.kind === 's' && [...(item.value as string)].length > 255) {
+            field.longText = true;
+          }
+        }
+        field.records[row] = index;
+        if (sheetRow) {
+          sheetRow.push(item.kind === 'd' ? this._dateCell(item.value as number) : (item.value as SheetCell));
+        }
+      }
+      sourceRows?.push(sheetRow!);
     }
 
-    let total = 0;
-    const sourceRows: [string, string | number][] = [[rowField, valueField]];
-    const labelKeys = new Set<string>();
-    for (const [label, value] of rows) {
-      if (!Number.isFinite(value)) {
-        throw new Error('Pivot source rows require a finite number.');
+    const fieldIndex = (name: unknown) => {
+      const index = typeof name === 'string' ? headerKeys.get(pivotLabelKey(name)) : undefined;
+      if (index === undefined) {
+        throw new Error(`Unknown pivot field "${String(name)}".`);
       }
-      let group = this._groups.get(label);
-      if (!group) {
-        // Validate each distinct label once; repeated labels were already checked.
-        const key = isPivotText(label) ? pivotLabelKey(label) : undefined;
-        if (key === undefined) {
-          throw new Error('Pivot source rows require a nonempty text label without control characters.');
+      return index;
+    };
+
+    // Resolve the row, column, and filter fields. A field can appear on only one axis.
+    const used = new Set<number>();
+    const claim = (name: unknown) => {
+      const index = fieldIndex(name);
+      if (used.has(index)) {
+        throw new Error(`Pivot field "${this._fields[index].name}" can only be used once across rows, columns, and filters.`);
+      }
+      used.add(index);
+      return index;
+    };
+    const resolveAxis = (fields: ReadonlyArray<string | PivotAxisField> = [], axis: number[]) => {
+      for (const entry of fields) {
+        const spec: PivotAxisField = typeof entry === 'string' ? { field: entry } : entry;
+        const index = claim(spec.field);
+        if (spec.sort !== undefined && spec.sort !== 'ascending' && spec.sort !== 'descending') {
+          throw new Error(`Unsupported pivot sort order "${String(spec.sort)}".`);
         }
-        if (labelKeys.has(key)) {
-          throw new Error('Pivot labels that differ only by case are not supported.');
+        if (spec.groupBy?.length) {
+          axis.push(...this._groupDates(index, spec.groupBy, spec.sort));
+        } else {
+          this._fields[index].enumerated = true;
+          this._fields[index].sort = spec.sort;
+          axis.push(index);
         }
-        labelKeys.add(key);
-        group = { index: this._groups.size, sum: 0 };
-        this._groups.set(label, group);
       }
-      group.sum += value;
-      total += value;
-      if (!Number.isFinite(group.sum) || !Number.isFinite(total)) {
-        throw new RangeError('Pivot sum exceeds the numeric range.');
+    };
+    resolveAxis(options.rowFields, this._rowAxis);
+    resolveAxis(options.columnFields, this._columnAxis);
+    for (const entry of options.filterFields ?? []) {
+      const spec: PivotFilterField = typeof entry === 'string' ? { field: entry } : entry;
+      const index = claim(spec.field);
+      const field = this._fields[index];
+      field.enumerated = true;
+      let selected: Set<number> | undefined;
+      if (spec.selectedItems) {
+        selected = new Set();
+        for (const value of spec.selectedItems) {
+          const item = toItem(value, dateOffset);
+          const itemIndex = field.keys.get(itemKey(item.kind, item.value));
+          if (itemIndex === undefined) {
+            throw new Error(`Pivot filter item "${String(value)}" was not found in field "${field.name}".`);
+          }
+          selected.add(itemIndex);
+        }
+        if (selected.size === 0) {
+          throw new Error(`Pivot filter field "${field.name}" requires at least one selected item.`);
+        }
       }
-      sourceRows.push([label, value]);
+      this._pageFields.push({ field: index, selected });
     }
-    if (this._groups.size + 2 > 1_048_576) {
+
+    // Excel merges items that differ only by case, so the saved cache could not match a refresh.
+    for (const field of this._fields) {
+      if (field.enumerated && !field.group) {
+        const labels = new Set<string>();
+        for (const item of field.items) {
+          if (item.kind === 's') {
+            const key = pivotLabelKey(item.value as string);
+            if (labels.has(key)) {
+              throw new Error('Pivot labels that differ only by case are not supported.');
+            }
+            labels.add(key);
+          }
+        }
+        this._orderItems(field);
+      }
+    }
+
+    this._layout = options.layout ?? 'compact';
+    if (!['compact', 'outline', 'tabular'].includes(this._layout)) {
+      throw new Error(`Unsupported pivot layout "${String(options.layout)}".`);
+    }
+    this._subtotals = options.subtotals ?? 'top';
+    if (!['top', 'bottom', 'none'].includes(this._subtotals)) {
+      throw new Error(`Unsupported pivot subtotals option "${String(options.subtotals)}".`);
+    }
+    this._grandRow = options.grandTotals?.rows ?? true;
+    this._grandColumn = options.grandTotals?.columns ?? true;
+    this._blankLabel = options.blankLabel ?? '(blank)';
+    if (!isPivotText(this._blankLabel)) {
+      throw new Error('The pivot blank label must be nonempty text without control characters.');
+    }
+
+    this._resolveValues(options.values, fieldIndex);
+    if (options.valuesAxis !== undefined && options.valuesAxis !== 'rows' && options.valuesAxis !== 'columns') {
+      throw new Error(`Unsupported pivot values axis "${String(options.valuesAxis)}".`);
+    }
+    this._dataOnRows = this._values.length > 1 && options.valuesAxis === 'rows';
+    this._resolveShowDataAs(options.values, fieldIndex, dateOffset);
+
+    // Aggregate the filtered records and lay out the rendered PivotTable.
+    const { aggregates, rowRoot, columnRoot } = this._aggregate();
+    const columnEntries = this._columnAxis.length + (this._values.length > 1 && !this._dataOnRows ? 1 : 0);
+    this._buildRowLines(rowRoot);
+    this._buildColumnLines(columnRoot);
+    const rowEntries = this._rowAxis.length + (this._dataOnRows ? 1 : 0);
+    this._firstDataCol = this._layout === 'compact' ? 1 : Math.max(1, rowEntries);
+    this._firstDataRow = columnEntries === 0 ? 1 : columnEntries + 1;
+    const pageRows = this._pageFields.length;
+    const top = pageRows > 0 ? pageRows + 1 : 0;
+    const height = top + this._firstDataRow + this._rowLines.length;
+    const summaryWidth = this._firstDataCol + this._columnLines.length;
+    if (height > maxSheetRows) {
       throw new RangeError('The pivot summary exceeds the worksheet row limit.');
     }
+    if (summaryWidth > maxSheetColumns) {
+      throw new RangeError('The pivot summary exceeds the worksheet column limit.');
+    }
+    this._location = `${Util.positionToLetterRef(1, top + 1)}:${Util.positionToLetterRef(summaryWidth, height)}`;
+    const summaryRows = this._render(aggregates, top, columnEntries);
 
     // The worksheets share these frozen rows, so the pivot cache cannot drift from the exported cells.
-    const summaryRows: (string | number)[][] = [
-      [rowField, this._dataCaption],
-      ...Array.from(this._groups, ([label, group]): [string, number] => [label, group.sum]),
-      ['Grand Total', total],
-    ];
     for (const rowSet of [sourceRows, summaryRows]) {
-      for (const row of rowSet) {
-        Object.freeze(row);
+      if (rowSet) {
+        for (const row of rowSet) {
+          Object.freeze(row);
+        }
+        Object.freeze(rowSet);
       }
-      Object.freeze(rowSet);
     }
     this._sourceRows = sourceRows;
     this._summaryRows = summaryRows;
 
-    const source = this.createWorksheet({ name: this._sourceSheetName });
-    this._source = source;
-    source.setData(sourceRows);
-    source.setColumns([{ width: 20 }, { width: 18 }]);
-
-    const summary = this.createWorksheet({ name: 'Pivot Summary' });
+    let sourceSheet: Worksheet;
+    if (source?.worksheet) {
+      sourceSheet = source.worksheet;
+    } else {
+      sourceSheet = this.createWorksheet({ name: this._sourceName });
+      sourceSheet.setData(sourceRows!);
+      sourceSheet.setColumns(headers.map(header => Math.min(50, Math.max(12, String(header).length + 4))).map(width => ({ width })));
+    }
+    this._source = sourceSheet;
+    const summary = this.createWorksheet({ name: summaryName });
     this._summary = summary;
     summary.setData(summaryRows);
-    summary.setColumns([{ width: 20 }, { width: 22 }]);
+    summary.setColumns(
+      Array.from({ length: summaryWidth }, (_, column) => (column < this._firstDataCol ? 24 : 18)).map(width => ({
+        width,
+      })),
+    );
 
     // The PivotTable sheet opens first, like Excel's own "New Worksheet" destination.
     this.addWorksheet(summary);
-    this.addWorksheet(source);
+    this.addWorksheet(sourceSheet);
+    this._activeSheet = options.activeSheet;
 
     this._cacheRelationship = addPartRelationship(this.relations, 'pivotCacheDefinition', cachePart);
     // The destination worksheet links to the PivotTable through an implicit package relationship.
     if (summary.relations) {
       addPartRelationship(summary.relations, 'pivotTable', `../${tablePart}`);
     }
+  }
+
+  private _ensureDateStyle() {
+    this._dateStyle ??= this.styleSheet.createFormat({ format: dateNumberFormatId as unknown as string }).id;
+    return this._dateStyle;
+  }
+
+  private _dateCell(serial: number): ExcelColumnMetadata {
+    return { value: serial, metadata: { type: 'number', style: this._ensureDateStyle() } };
+  }
+
+  /** Adds Excel's derived date-group fields and returns them from the coarsest to the finest period. */
+  private _groupDates(index: number, groupBy: readonly PivotDateGrouping[], sort?: 'ascending' | 'descending') {
+    const base = this._fields[index];
+    if (base.kinds.size !== 1 || !base.kinds.has('d')) {
+      throw new Error(`Pivot field "${base.name}" must contain only dates to be grouped.`);
+    }
+    const periods = new Set(groupBy);
+    for (const period of periods) {
+      if (!dateGroupOrder.includes(period)) {
+        throw new Error(`Unsupported pivot date grouping "${String(period)}".`);
+      }
+    }
+    const serials = base.items.map(item => item.value as number);
+    const start = Math.floor(Math.min(...serials));
+    const end = Math.floor(Math.max(...serials)) + 1;
+    base.enumerated = true;
+    this._orderItems(base);
+    const names = new Set(this._fields.map(field => pivotLabelKey(field.name)));
+    // Excel stores the finest period first and links the base field to the last, coarsest group.
+    const derived = new Map<PivotDateGrouping, number>();
+    for (const by of [...dateGroupOrder].reverse()) {
+      if (!periods.has(by)) {
+        continue;
+      }
+      let name = `${by[0].toUpperCase()}${by.slice(1)} (${base.name})`;
+      for (let suffix = 2; names.has(pivotLabelKey(name)); suffix++) {
+        name = `${by[0].toUpperCase()}${by.slice(1)} (${base.name}) ${suffix}`;
+      }
+      names.add(pivotLabelKey(name));
+      const labels = dateGroupLabels(by, start, end);
+      const records = new Uint32Array(this._recordCount);
+      for (let row = 0; row < records.length; row++) {
+        records[row] = dateGroupIndex(by, base.items[base.records[row]].value as number, start);
+      }
+      const field: CacheField = {
+        name,
+        items: labels.map(label => ({ kind: 's', value: label })),
+        keys: new Map(),
+        records,
+        kinds: new Set(['s']),
+        longText: false,
+        enumerated: true,
+        group: { base: index, by, start, end },
+        sort,
+      };
+      field.order = labels.map((_, item) => item);
+      if (sort === 'descending') {
+        field.order.reverse();
+      }
+      field.positions = new Int32Array(labels.length);
+      field.order.forEach((item, position) => {
+        field.positions![item] = position;
+      });
+      derived.set(by, this._fields.length);
+      base.parent = this._fields.length;
+      this._fields.push(field);
+    }
+    return dateGroupOrder.filter(by => derived.has(by)).map(by => derived.get(by)!);
+  }
+
+  private _orderItems(field: CacheField) {
+    const order = field.items.map((_, index) => index);
+    if (field.sort) {
+      const collator = new Intl.Collator('en', { sensitivity: 'base' });
+      order.sort((a, b) => {
+        const result = compareItems(field.items[a], field.items[b], collator);
+        // Blank items stay last in both directions, as in Excel.
+        return field.items[a].kind === 'm' || field.items[b].kind === 'm' || field.sort === 'ascending' ? result : -result;
+      });
+    }
+    field.order = order;
+    field.positions = new Int32Array(order.length);
+    order.forEach((item, position) => {
+      field.positions![item] = position;
+    });
+  }
+
+  private _resolveValues(values: readonly PivotValueField[], fieldIndex: (name: unknown) => number) {
+    if (!Array.isArray(values) || values.length === 0) {
+      throw new Error('A pivot table requires at least one value field.');
+    }
+    const captionKeys = new Set(this._fields.map(field => pivotLabelKey(field.name)));
+    const numberFormats = new Map<string, { id: number; numFmtId: number }>();
+    for (const value of values) {
+      const field = fieldIndex(value.field);
+      const aggregator: PivotAggregator = value.aggregator ?? 'sum';
+      if ((aggregator as string) === 'distinctCount') {
+        throw new Error('The distinctCount aggregator requires the Excel Data Model and is not supported.');
+      }
+      if (!Object.prototype.hasOwnProperty.call(aggregatorNames, aggregator)) {
+        throw new Error(`Unsupported pivot aggregator "${String(aggregator)}".`);
+      }
+      const kinds = this._fields[field].kinds;
+      if (['sum', 'average', 'min', 'max'].includes(aggregator) && (kinds.has('s') || kinds.has('b'))) {
+        throw new Error(
+          `Pivot value field "${this._fields[field].name}" must contain only numbers, dates, or blanks to use the ${aggregator} aggregator.`,
+        );
+      }
+      let caption: string;
+      if (value.caption !== undefined) {
+        caption = value.caption;
+        if (!isPivotText(caption)) {
+          throw new Error('Pivot value caption exceeds the supported text length.');
+        }
+        if (captionKeys.has(pivotLabelKey(caption))) {
+          throw new Error(`Pivot value caption "${caption}" must differ from source headers and other captions.`);
+        }
+      } else {
+        const base = `${aggregatorNames[aggregator]} of ${this._fields[field].name}`;
+        caption = captionKeys.has(pivotLabelKey(base)) ? `${base} (Total)` : base;
+        for (let suffix = 2; captionKeys.has(pivotLabelKey(caption)); suffix++) {
+          caption = `${base}${suffix}`;
+        }
+        if (!isPivotText(caption)) {
+          throw new Error('Pivot value caption exceeds the supported text length.');
+        }
+      }
+      captionKeys.add(pivotLabelKey(caption));
+      const spec: ValueSpec = { field, aggregator, caption };
+      if (value.numberFormat !== undefined) {
+        if (!isPivotText(value.numberFormat) || value.numberFormat.length > 255) {
+          throw new Error('Pivot number formats must be nonempty Excel format codes up to 255 characters.');
+        }
+        let format = numberFormats.get(value.numberFormat);
+        if (!format) {
+          const style = this.styleSheet.createFormat({ format: value.numberFormat });
+          format = { id: style.id, numFmtId: style.numFmtId };
+          numberFormats.set(value.numberFormat, format);
+        }
+        spec.styleId = format.id;
+        spec.numFmtId = format.numFmtId;
+      }
+      this._values.push(spec);
+    }
+  }
+
+  private _resolveShowDataAs(values: readonly PivotValueField[], fieldIndex: (name: unknown) => number, dateOffset?: number) {
+    let percentStyle: number | undefined;
+    values.forEach((value, index) => {
+      const showAs = value.showDataAs;
+      if (showAs === undefined) {
+        return;
+      }
+      const spec = this._values[index];
+      if (showAs === 'percentOfTotal' || showAs === 'percentOfRow' || showAs === 'percentOfColumn') {
+        spec.showDataAs = showAs === 'percentOfColumn' ? 'percentOfCol' : showAs;
+        if (spec.numFmtId === undefined) {
+          percentStyle ??= this.styleSheet.createFormat({ format: percentNumberFormatId as unknown as string }).id;
+          spec.styleId = percentStyle;
+          spec.numFmtId = percentNumberFormatId;
+        }
+        return;
+      }
+      if (showAs?.type !== 'difference' && showAs?.type !== 'runningTotal') {
+        throw new Error(`Unsupported pivot showDataAs option "${JSON.stringify(showAs)}".`);
+      }
+      const baseField = fieldIndex(showAs.baseField);
+      if (!this._rowAxis.includes(baseField) && !this._columnAxis.includes(baseField)) {
+        throw new Error(`The showDataAs base field "${showAs.baseField}" must be an ungrouped row or column field.`);
+      }
+      spec.baseField = baseField;
+      if (showAs.type === 'runningTotal') {
+        spec.showDataAs = 'runTotal';
+        return;
+      }
+      spec.showDataAs = 'difference';
+      if (showAs.baseItem === 'previous' || showAs.baseItem === 'next') {
+        spec.baseItem = showAs.baseItem === 'previous' ? previousItem : nextItem;
+      } else {
+        const field = this._fields[baseField];
+        const item = toItem(showAs.baseItem?.value, dateOffset);
+        const itemIndex = field.keys.get(itemKey(item.kind, item.value));
+        if (itemIndex === undefined) {
+          throw new Error(`The showDataAs base item was not found in field "${field.name}".`);
+        }
+        spec.baseItem = field.positions![itemIndex];
+      }
+    });
+  }
+
+  private _aggregate() {
+    type Node = { position: number; key: string; children: Node[] };
+    const values = this._values;
+    const size = values.length * 5;
+    const aggregates = new Map<string, Float64Array>();
+    const nodes = (axis: number[]) => {
+      const root: Node = { position: 0, key: '', children: [] };
+      const map = new Map<string, Node>([['', root]]);
+      return { root, map, keys: new Array<string>(axis.length + 1).fill('') };
+    };
+    const rows = nodes(this._rowAxis);
+    const columns = nodes(this._columnAxis);
+    const fill = (axis: number[], tree: ReturnType<typeof nodes>, record: number) => {
+      let parent = tree.root;
+      for (let depth = 0; depth < axis.length; depth++) {
+        const field = this._fields[axis[depth]];
+        const position = field.positions![field.records[record]];
+        const key = depth === 0 ? String(position) : `${tree.keys[depth]},${position}`;
+        tree.keys[depth + 1] = key;
+        let node = tree.map.get(key);
+        if (!node) {
+          node = { position, key, children: [] };
+          tree.map.set(key, node);
+          parent.children.push(node);
+        }
+        parent = node;
+      }
+    };
+    for (let record = 0; record < this._recordCount; record++) {
+      if (this._pageFields.some(page => page.selected && !page.selected.has(this._fields[page.field].records[record]))) {
+        continue;
+      }
+      fill(this._rowAxis, rows, record);
+      fill(this._columnAxis, columns, record);
+      for (const rowKey of rows.keys) {
+        for (const columnKey of columns.keys) {
+          const key = `${rowKey}|${columnKey}`;
+          let accumulator = aggregates.get(key);
+          if (!accumulator) {
+            accumulator = new Float64Array(size);
+            for (let offset = 0; offset < size; offset += 5) {
+              accumulator[offset + 3] = Infinity;
+              accumulator[offset + 4] = -Infinity;
+            }
+            aggregates.set(key, accumulator);
+          }
+          for (let index = 0, offset = 0; index < values.length; index++, offset += 5) {
+            const field = this._fields[values[index].field];
+            const item = field.items[field.records[record]];
+            if (item.kind === 'm') {
+              continue;
+            }
+            accumulator[offset + 1]++;
+            if (item.kind === 'n' || item.kind === 'd') {
+              const number = item.value as number;
+              accumulator[offset] += number;
+              accumulator[offset + 2]++;
+              accumulator[offset + 3] = Math.min(accumulator[offset + 3], number);
+              accumulator[offset + 4] = Math.max(accumulator[offset + 4], number);
+            }
+          }
+        }
+      }
+    }
+    for (const accumulator of aggregates.values()) {
+      for (let offset = 0; offset < size; offset += 5) {
+        if (!Number.isFinite(accumulator[offset])) {
+          throw new RangeError('Pivot sum exceeds the numeric range.');
+        }
+      }
+    }
+    const sortTree = (node: Node) => {
+      node.children.sort((a, b) => a.position - b.position);
+      node.children.forEach(sortTree);
+    };
+    sortTree(rows.root);
+    sortTree(columns.root);
+    return { aggregates, rowRoot: rows.root, columnRoot: columns.root };
+  }
+
+  private _itemCell(field: number, position: number): SheetCell {
+    const cacheField = this._fields[field];
+    const item = cacheField.items[cacheField.order![position]];
+    if (item.kind === 'm') {
+      return this._blankLabel;
+    }
+    return item.kind === 'd' ? this._dateCell(item.value as number) : (item.value as SheetCell);
+  }
+
+  private _itemText(field: number, position: number) {
+    const cacheField = this._fields[field];
+    const item = cacheField.items[cacheField.order![position]];
+    switch (item.kind) {
+      case 'm':
+        return this._blankLabel;
+      case 'b':
+        return item.value ? 'TRUE' : 'FALSE';
+      case 'd':
+        return shortDate(item.value as number);
+      default:
+        return String(item.value);
+    }
+  }
+
+  private _buildRowLines(root: { children: any[] }) {
+    type Node = { position: number; key: string; children: Node[] };
+    const axis = this._rowAxis;
+    const lines = this._rowLines;
+    const data = this._dataOnRows ? this._values.length : 0;
+    const dataIndexes = data ? this._values.map((_, index) => index) : [-1];
+    const tabular = this._layout === 'tabular';
+    const labelColumn = (depth: number) => (this._layout === 'compact' ? 0 : depth);
+    const totalLabel = (field: number, position: number, index: number) =>
+      `${this._itemText(field, position)} ${index >= 0 ? this._values[index].caption : 'Total'}`;
+    const subtotalLines = (node: Node, depth: number) => {
+      for (const index of dataIndexes) {
+        lines.push({
+          type: 'default',
+          r: depth,
+          x: [node.position],
+          i: Math.max(index, 0),
+          key: node.key,
+          data: index,
+          labels: [[labelColumn(depth), totalLabel(axis[depth], node.position, index)]],
+        });
+      }
+    };
+    let previous: number[] = [];
+    const walk = (node: Node, depth: number, path: number[]) => {
+      for (const child of node.children) {
+        const childPath = [...path, child.position];
+        const label: [number, SheetCell] = [labelColumn(depth), this._itemCell(axis[depth], child.position)];
+        if (tabular) {
+          if (depth < axis.length - 1) {
+            walk(child, depth + 1, childPath);
+            if (this._subtotals !== 'none') {
+              subtotalLines(child, depth);
+            }
+            continue;
+          }
+          for (const index of dataIndexes) {
+            const leaf = index >= 0 ? [...childPath, index] : childPath;
+            const r = commonPrefix(previous, leaf);
+            previous = leaf;
+            const labels: [number, SheetCell][] = [];
+            for (let level = r; level < leaf.length; level++) {
+              labels.push([level, level < axis.length ? this._itemCell(axis[level], leaf[level]) : this._values[leaf[level]].caption]);
+            }
+            lines.push({ r, x: leaf.slice(r), i: Math.max(index, 0), key: child.key, data: index, labels });
+          }
+          continue;
+        }
+        if (depth === axis.length - 1) {
+          if (data) {
+            lines.push({ r: depth, x: [child.position], i: 0, key: null, data: -1, labels: [label] });
+            for (const index of dataIndexes) {
+              lines.push({
+                r: depth + 1,
+                x: [index],
+                i: index,
+                key: child.key,
+                data: index,
+                labels: [[labelColumn(depth + 1), this._values[index].caption]],
+              });
+            }
+          } else {
+            lines.push({ r: depth, x: [child.position], i: 0, key: child.key, data: -1, labels: [label] });
+          }
+          continue;
+        }
+        const subtotals = this._subtotals !== 'none';
+        const top = subtotals && !data && this._subtotals === 'top';
+        lines.push({ r: depth, x: [child.position], i: 0, key: top ? child.key : null, data: -1, labels: [label] });
+        walk(child, depth + 1, childPath);
+        if (subtotals && !top) {
+          subtotalLines(child, depth);
+        }
+      }
+    };
+    if (axis.length === 0) {
+      for (const index of dataIndexes) {
+        // Without row fields, the single data row is labeled with the value caption.
+        const caption = index >= 0 || this._values.length === 1 ? this._values[Math.max(index, 0)].caption : null;
+        lines.push({
+          r: 0,
+          x: index >= 0 ? [index] : [],
+          i: Math.max(index, 0),
+          key: '',
+          data: index,
+          labels: caption === null ? [] : [[0, caption]],
+        });
+      }
+      return;
+    }
+    walk(root as Node, 0, []);
+    if (this._grandRow) {
+      for (const index of dataIndexes) {
+        lines.push({
+          type: 'grand',
+          r: 0,
+          x: [0],
+          i: Math.max(index, 0),
+          key: '',
+          data: index,
+          labels: [[0, index >= 0 ? `Total ${this._values[index].caption}` : 'Grand Total']],
+        });
+      }
+    }
+  }
+
+  private _buildColumnLines(root: { children: any[] }) {
+    type Node = { position: number; key: string; children: Node[] };
+    const axis = this._columnAxis;
+    const lines = this._columnLines;
+    const data = this._values.length > 1 && !this._dataOnRows;
+    const dataIndexes = data ? this._values.map((_, index) => index) : [-1];
+    let previous: number[] = [];
+    const walk = (node: Node, depth: number, path: number[]) => {
+      for (const child of node.children) {
+        const childPath = [...path, child.position];
+        if (depth < axis.length - 1) {
+          walk(child, depth + 1, childPath);
+          if (this._subtotals !== 'none') {
+            for (const index of dataIndexes) {
+              lines.push({
+                type: 'default',
+                r: depth,
+                x: [child.position],
+                i: Math.max(index, 0),
+                key: child.key,
+                data: index,
+                labels: [[depth, `${this._itemText(axis[depth], child.position)} ${index >= 0 ? this._values[index].caption : 'Total'}`]],
+              });
+            }
+          }
+          continue;
+        }
+        for (const index of dataIndexes) {
+          const leaf = index >= 0 ? [...childPath, index] : childPath;
+          const r = commonPrefix(previous, leaf);
+          previous = leaf;
+          const labels: [number, SheetCell][] = [];
+          for (let level = r; level < leaf.length; level++) {
+            labels.push([level, level < axis.length ? this._itemCell(axis[level], leaf[level]) : this._values[leaf[level]].caption]);
+          }
+          lines.push({ r, x: leaf.slice(r), i: Math.max(index, 0), key: child.key, data: index, labels });
+        }
+      }
+    };
+    if (axis.length === 0) {
+      for (const index of dataIndexes) {
+        lines.push({
+          r: 0,
+          x: index >= 0 ? [index] : [],
+          i: Math.max(index, 0),
+          key: '',
+          data: index,
+          labels: index >= 0 ? [[0, this._values[index].caption]] : [],
+        });
+      }
+      return;
+    }
+    walk(root as Node, 0, []);
+    if (this._grandColumn) {
+      for (const index of dataIndexes) {
+        lines.push({
+          type: 'grand',
+          r: 0,
+          x: [0],
+          i: Math.max(index, 0),
+          key: '',
+          data: index,
+          labels: [[0, index >= 0 ? `Total ${this._values[index].caption}` : 'Grand Total']],
+        });
+      }
+    }
+  }
+
+  /** Returns the displayed value of one data field, applying its "Show Values As" calculation. */
+  private _cellValue(aggregates: Map<string, Float64Array>, rowKey: string, columnKey: string, index: number): number | null {
+    const raw = (rows: string, columns: string) => {
+      const accumulator = aggregates.get(`${rows}|${columns}`);
+      const offset = index * 5;
+      // Excel leaves a cell blank when it summarizes no nonblank source values.
+      if (!accumulator?.[offset + 1]) {
+        return null;
+      }
+      switch (this._values[index].aggregator) {
+        case 'count':
+          return accumulator[offset + 1];
+        case 'countNums':
+          return accumulator[offset + 2];
+        case 'average':
+          return accumulator[offset + 2] ? accumulator[offset] / accumulator[offset + 2] : null;
+        case 'min':
+          return accumulator[offset + 2] ? accumulator[offset + 3] : 0;
+        case 'max':
+          return accumulator[offset + 2] ? accumulator[offset + 4] : 0;
+        default:
+          return accumulator[offset];
+      }
+    };
+    const value = raw(rowKey, columnKey);
+    const spec = this._values[index];
+    const ratio = (denominator: number | null) => (denominator ? (value ?? 0) / denominator : null);
+    switch (spec.showDataAs) {
+      case 'percentOfTotal':
+        return ratio(raw('', ''));
+      case 'percentOfRow':
+        return ratio(raw(rowKey, ''));
+      case 'percentOfCol':
+        return ratio(raw('', columnKey));
+      case 'difference':
+      case 'runTotal': {
+        const onRows = this._rowAxis.includes(spec.baseField!);
+        const depth = (onRows ? this._rowAxis : this._columnAxis).indexOf(spec.baseField!);
+        const key = onRows ? rowKey : columnKey;
+        const path = key === '' ? [] : key.split(',').map(Number);
+        if (path.length <= depth) {
+          return null;
+        }
+        const lookup = (position: number) => {
+          const changed = [...path];
+          changed[depth] = position;
+          return onRows ? raw(changed.join(','), columnKey) : raw(rowKey, changed.join(','));
+        };
+        const current = path[depth];
+        if (spec.showDataAs === 'runTotal') {
+          let total = 0;
+          for (let position = 0; position <= current; position++) {
+            total += lookup(position) ?? 0;
+          }
+          return total;
+        }
+        const target = spec.baseItem === previousItem ? current - 1 : spec.baseItem === nextItem ? current + 1 : spec.baseItem!;
+        if (target === current || target < 0 || target >= this._fields[spec.baseField!].items.length) {
+          return null;
+        }
+        const base = lookup(target);
+        return value === null && base === null ? null : (value ?? 0) - (base ?? 0);
+      }
+      default:
+        return value;
+    }
+  }
+
+  private _render(aggregates: Map<string, Float64Array>, top: number, columnEntries: number) {
+    const height = top + this._firstDataRow + this._rowLines.length;
+    const width = this._firstDataCol + this._columnLines.length;
+    const grid: SheetCell[][] = Array.from({ length: height }, () => new Array<SheetCell>(width).fill(null));
+    this._pageFields.forEach((page, row) => {
+      const field = this._fields[page.field];
+      let label: SheetCell = '(All)';
+      if (page.selected?.size === 1) {
+        label = this._itemCell(page.field, field.positions![[...page.selected][0]]);
+      } else if (page.selected) {
+        label = '(Multiple Items)';
+      }
+      grid[row][0] = field.name;
+      grid[row][1] = label;
+    });
+    const headerRow = top + (columnEntries === 0 ? 0 : columnEntries);
+    const compact = this._layout === 'compact';
+    const entryName = (field: number) => (field === -2 ? 'Values' : this._fields[field].name);
+    const rowEntries = [...this._rowAxis, ...(this._dataOnRows ? [-2] : [])];
+    const columnFields = [...this._columnAxis, ...(this._values.length > 1 && !this._dataOnRows ? [-2] : [])];
+    if (compact) {
+      if (rowEntries.length) {
+        grid[headerRow][0] = 'Row Labels';
+      }
+    } else {
+      rowEntries.forEach((field, column) => {
+        grid[headerRow][column] = entryName(field);
+      });
+    }
+    if (columnEntries > 0) {
+      if (this._values.length === 1 && rowEntries.length) {
+        grid[top][0] = this._values[0].caption;
+      }
+      if (compact) {
+        grid[top][this._firstDataCol] = columnFields.length === 1 && columnFields[0] === -2 ? 'Values' : 'Column Labels';
+      } else {
+        columnFields.forEach((field, index) => {
+          grid[top][this._firstDataCol + index] = entryName(field);
+        });
+      }
+    } else if (this._values.length === 1) {
+      grid[headerRow][this._firstDataCol] = this._values[0].caption;
+    }
+    this._columnLines.forEach((line, column) => {
+      for (const [level, value] of line.labels) {
+        grid[top + (columnEntries === 0 ? 0 : 1 + level)][this._firstDataCol + column] = value;
+      }
+    });
+    this._rowLines.forEach((line, index) => {
+      const row = grid[top + this._firstDataRow + index];
+      for (const [column, value] of line.labels) {
+        row[column] = value;
+      }
+      if (line.key === null) {
+        return;
+      }
+      this._columnLines.forEach((columnLine, column) => {
+        const dataIndex = line.data >= 0 ? line.data : Math.max(columnLine.data, 0);
+        const value = this._cellValue(aggregates, line.key!, columnLine.key!, dataIndex);
+        const style = this._values[dataIndex].styleId;
+        row[this._firstDataCol + column] = value === null || style === undefined ? value : { value, metadata: { style } };
+      });
+    });
+    return grid;
   }
 
   override createContentTypes() {
@@ -187,6 +1229,17 @@ class PivotWorkbook extends Workbook {
 
   override toXML() {
     const doc = super.toXML();
+    const activeName = this._activeSheet ?? this._summaryName;
+    const activeTab = this.worksheets.findIndex(sheet => sheet.name === activeName);
+    if (activeTab < 0) {
+      throw new Error(`The active worksheet "${activeName}" was not found in the pivot workbook.`);
+    }
+    if (activeTab > 0) {
+      const views = doc.createElement('bookViews');
+      views.appendChild(Util.createElement(doc, 'workbookView', [['activeTab', activeTab]]));
+      doc.documentElement.children.unshift(views);
+      doc.documentElement.firstChild = views;
+    }
     const caches = doc.createElement('pivotCaches');
     caches.appendChild(
       Util.createElement(doc, 'pivotCache', [
@@ -203,16 +1256,24 @@ class PivotWorkbook extends Workbook {
       throw new Error('Pivot source and summary worksheets must remain in the workbook.');
     }
     // The frozen rows cannot be edited in place, so only replacing a worksheet's data array can desynchronize the cache.
-    if (this._source.data !== this._sourceRows || this._summary.data !== this._summaryRows) {
+    if ((this._sourceRows && this._source.data !== this._sourceRows) || this._summary.data !== this._summaryRows) {
       throw new Error('Pivot source and summary data cannot be replaced after creation. Create a new pivot workbook.');
     }
-    if (this._source.name !== this._sourceSheetName || this._summary.name !== 'Pivot Summary') {
+    if (this._source.name !== this._sourceName || this._summary.name !== this._summaryName) {
       throw new Error('Pivot source and summary worksheets cannot be renamed after creation.');
     }
+    this._verifyExternalSource();
     // Snapshot the pivot worksheets so a rename during incremental export cannot desynchronize the cache.
-    const worksheets = this.worksheets.map(sheet =>
-      sheet === this._source || sheet === this._summary ? Object.assign(Object.create(Object.getPrototypeOf(sheet)), sheet) : sheet,
-    );
+    const worksheets = this.worksheets.map(sheet => {
+      if (sheet !== this._source && sheet !== this._summary) {
+        return sheet;
+      }
+      const copy: Worksheet = Object.assign(Object.create(Object.getPrototypeOf(sheet)), sheet);
+      if (sheet === this._external?.worksheet && this._externalDates.size) {
+        copy.data = this._styledExternalData();
+      }
+      return copy;
+    });
     const snapshot: Workbook = Object.assign(Object.create(Object.getPrototypeOf(this)), this, { worksheets });
     yield* super.generateFileEntries.call(snapshot);
     yield [`/xl/${tablePart}`, chunkXml(this._tableXml())];
@@ -222,46 +1283,258 @@ class PivotWorkbook extends Workbook {
     yield ['/xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels', partRelationships('pivotCacheRecords', 'pivotCacheRecords1.xml')];
   }
 
-  private *_cacheXml() {
-    yield `${XMLDOM.declaration}<pivotCacheDefinition xmlns="${ns}" xmlns:r="${relNs}" r:id="rId1" recordCount="${this._sourceRows.length - 1}" createdVersion="3" refreshedVersion="3" minRefreshableVersion="3">`;
-    yield `<cacheSource type="worksheet"><worksheetSource ref="A1:B${this._sourceRows.length}" sheet="${htmlEscape(this._sourceSheetName)}"/></cacheSource>`;
-    yield `<cacheFields count="2"><cacheField name="${htmlEscape(this._rowField)}"><sharedItems count="${this._groups.size}">`;
-    for (const label of this._groups.keys()) {
-      yield `<s v="${htmlEscape(label)}"/>`;
+  /**
+   * Excel recognizes dates by their number format, so unstyled Date cells in the source range are
+   * exported with a short date format. The caller's rows are copied, not modified.
+   */
+  private _styledExternalData() {
+    const { worksheet, left, top } = this._external!;
+    const style = this._dateStyle;
+    return worksheet.data.map((row, index) => {
+      if (index < top || index >= top + this._recordCount) {
+        return row;
+      }
+      let copy: typeof row | undefined;
+      for (const column of this._externalDates) {
+        const cell = row[left - 1 + column];
+        if (cell instanceof Date) {
+          copy ??= [...row];
+          copy[left - 1 + column] = { value: cell, metadata: { type: 'date', style } };
+        }
+      }
+      return copy ?? row;
+    });
+  }
+
+  /** Rejects export when a caller-owned source worksheet no longer matches the saved cache. */
+  private _verifyExternalSource() {
+    const external = this._external;
+    if (!external) {
+      return;
     }
-    yield `</sharedItems></cacheField><cacheField name="${htmlEscape(this._valueField)}"><sharedItems containsSemiMixedTypes="0" containsNonDate="1" containsString="0" containsNumber="1"/></cacheField></cacheFields></pivotCacheDefinition>`;
+    const data = external.worksheet.data;
+    const changed = () =>
+      new Error('The pivot source worksheet changed after the pivot workbook was created. Create a new pivot workbook.');
+    const headerRow = data[external.top - 1];
+    this._fields.forEach((field, column) => {
+      if (!field.group && headerRow?.[external.left - 1 + column] !== field.name) {
+        throw changed();
+      }
+    });
+    for (let record = 0; record < this._recordCount; record++) {
+      const row = data[external.top + record];
+      for (let column = 0; column < this._fields.length; column++) {
+        const field = this._fields[column];
+        if (field.group) {
+          break;
+        }
+        const item = toItem(row?.[external.left - 1 + column], external.dateOffset);
+        if (field.keys.get(itemKey(item.kind, item.value)) !== field.records[record]) {
+          throw changed();
+        }
+      }
+    }
+  }
+
+  private _sharedItemAttributes(field: CacheField) {
+    const kinds = field.kinds;
+    const has = (kind: ItemKind) => kinds.has(kind);
+    const nonDate = has('n') || has('s') || has('b');
+    const semiMixed = has('s') || has('b') || has('m');
+    let attributes = '';
+    if (!semiMixed) {
+      attributes += ' containsSemiMixedTypes="0"';
+    }
+    if (!semiMixed || !nonDate) {
+      attributes += ` containsNonDate="${nonDate ? 1 : 0}"`;
+    }
+    if (has('d')) {
+      attributes += ' containsDate="1"';
+    }
+    if (!has('s') && !has('b')) {
+      attributes += ' containsString="0"';
+    }
+    if (has('m')) {
+      attributes += ' containsBlank="1"';
+    }
+    if ([has('s'), has('b'), has('n'), has('d')].filter(Boolean).length > 1) {
+      attributes += ' containsMixedTypes="1"';
+    }
+    if (has('n')) {
+      attributes += ' containsNumber="1"';
+    }
+    if (has('d')) {
+      const serials = field.items.filter(item => item.kind === 'd').map(item => item.value as number);
+      attributes += ` minDate="${isoDate(Math.min(...serials))}" maxDate="${isoDate(Math.max(...serials))}"`;
+    }
+    if (field.enumerated) {
+      attributes += ` count="${field.items.length}"`;
+    }
+    if (field.longText) {
+      attributes += ' longText="1"';
+    }
+    return attributes;
+  }
+
+  private _itemXml(item: PivotItem) {
+    switch (item.kind) {
+      case 'm':
+        return '<m/>';
+      case 'b':
+        return `<b v="${item.value ? 1 : 0}"/>`;
+      case 'd':
+        return `<d v="${isoDate(item.value as number)}"/>`;
+      default:
+        return `<${item.kind} v="${htmlEscape(String(item.value))}"/>`;
+    }
+  }
+
+  private *_cacheXml() {
+    const refresh = this._refreshOnLoad ? ' refreshOnLoad="1"' : '';
+    yield `${XMLDOM.declaration}<pivotCacheDefinition xmlns="${ns}" xmlns:r="${relNs}" r:id="rId1"${refresh} recordCount="${this._recordCount}" createdVersion="3" refreshedVersion="3" minRefreshableVersion="3">`;
+    yield `<cacheSource type="worksheet"><worksheetSource ref="${this._sourceRef}" sheet="${htmlEscape(this._sourceName)}"/></cacheSource>`;
+    yield `<cacheFields count="${this._fields.length}">`;
+    for (const field of this._fields) {
+      const group = field.group;
+      if (group) {
+        yield `<cacheField name="${htmlEscape(field.name)}" numFmtId="0" databaseField="0"><fieldGroup base="${group.base}">`;
+        yield `<rangePr groupBy="${group.by}" startDate="${isoDate(group.start)}" endDate="${isoDate(group.end)}"/>`;
+        yield `<groupItems count="${field.items.length}">`;
+        for (const item of field.items) {
+          yield this._itemXml(item);
+        }
+        yield '</groupItems></fieldGroup></cacheField>';
+        continue;
+      }
+      const format = field.kinds.has('d') ? ` numFmtId="${dateNumberFormatId}"` : '';
+      const attributes = this._sharedItemAttributes(field);
+      if (!field.enumerated) {
+        yield `<cacheField name="${htmlEscape(field.name)}"${format}><sharedItems${attributes}/></cacheField>`;
+        continue;
+      }
+      yield `<cacheField name="${htmlEscape(field.name)}"${format}><sharedItems${attributes}>`;
+      for (const item of field.items) {
+        yield this._itemXml(item);
+      }
+      yield `</sharedItems>${field.parent === undefined ? '' : `<fieldGroup par="${field.parent}"/>`}</cacheField>`;
+    }
+    yield '</cacheFields></pivotCacheDefinition>';
   }
 
   private *_recordXml() {
-    const rows = this._sourceRows;
-    yield `${XMLDOM.declaration}<pivotCacheRecords xmlns="${ns}" count="${rows.length - 1}">`;
-    for (let row = 1; row < rows.length; row++) {
-      yield `<r><x v="${this._groups.get(rows[row][0] as string)!.index}"/><n v="${rows[row][1]}"/></r>`;
+    const fields = this._fields.filter(field => !field.group);
+    yield `${XMLDOM.declaration}<pivotCacheRecords xmlns="${ns}" count="${this._recordCount}">`;
+    for (let record = 0; record < this._recordCount; record++) {
+      let xml = '<r>';
+      for (const field of fields) {
+        const index = field.records[record];
+        xml += field.enumerated ? `<x v="${index}"/>` : this._itemXml(field.items[index]);
+      }
+      yield `${xml}</r>`;
     }
     yield '</pivotCacheRecords>';
   }
 
+  private _linesXml(name: string, lines: AxisLine[]) {
+    let xml = `<${name} count="${lines.length}">`;
+    for (const line of lines) {
+      const type = line.type ? ` t="${line.type}"` : '';
+      const repeat = line.r ? ` r="${line.r}"` : '';
+      const data = line.i ? ` i="${line.i}"` : '';
+      const members = line.x.map(value => (value ? `<x v="${value}"/>` : '<x/>')).join('');
+      xml += members ? `<i${type}${repeat}${data}>${members}</i>` : `<i${type}${repeat}${data}/>`;
+    }
+    return `${xml}</${name}>`;
+  }
+
   private *_tableXml() {
-    const count = this._groups.size;
-    yield `${XMLDOM.declaration}<pivotTableDefinition xmlns="${ns}" name="PivotTable1" cacheId="${cacheId}" dataCaption="Values" compact="0" compactData="0" createdVersion="3" updatedVersion="3" minRefreshableVersion="3">`;
-    yield `<location ref="A1:B${count + 2}" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"/>`;
-    yield `<pivotFields count="2"><pivotField axis="axisRow" showAll="0"><items count="${count + 1}">`;
-    for (let index = 0; index < count; index++) {
-      yield `<item x="${index}"/>`;
+    const layout = this._layout;
+    const values = this._values;
+    const dataOnColumns = values.length > 1 && !this._dataOnRows;
+    let attributes = `name="PivotTable1" cacheId="${cacheId}"`;
+    attributes += this._dataOnRows ? ' dataOnRows="1"' : '';
+    attributes += ' dataCaption="Values"';
+    attributes += this._grandRow ? '' : ' rowGrandTotals="0"';
+    attributes += this._grandColumn ? '' : ' colGrandTotals="0"';
+    attributes += layout === 'compact' ? '' : ' compact="0" compactData="0"';
+    attributes += ' createdVersion="3" updatedVersion="3" minRefreshableVersion="3"';
+    attributes += layout === 'tabular' ? '' : ' outline="1" outlineData="1"';
+    yield `${XMLDOM.declaration}<pivotTableDefinition xmlns="${ns}" ${attributes}>`;
+    const pages = this._pageFields.length ? ` rowPageCount="${this._pageFields.length}" colPageCount="1"` : '';
+    yield `<location ref="${this._location}" firstHeaderRow="1" firstDataRow="${this._firstDataRow}" firstDataCol="${this._firstDataCol}"${pages}/>`;
+    yield `<pivotFields count="${this._fields.length}">`;
+    for (const [index, field] of this._fields.entries()) {
+      const axis = this._rowAxis.includes(index)
+        ? 'axisRow'
+        : this._columnAxis.includes(index)
+          ? 'axisCol'
+          : this._pageFields.some(page => page.field === index)
+            ? 'axisPage'
+            : undefined;
+      const page = this._pageFields.find(entry => entry.field === index);
+      let xml = '<pivotField';
+      xml += axis ? ` axis="${axis}"` : '';
+      xml += values.some(value => value.field === index) ? ' dataField="1"' : '';
+      xml += layout === 'compact' ? '' : ' compact="0"';
+      xml += layout === 'tabular' ? ' outline="0"' : '';
+      xml += field.kinds.has('d') && !field.group ? ` numFmtId="${dateNumberFormatId}"` : '';
+      xml += page?.selected && page.selected.size > 1 ? ' multipleItemSelectionAllowed="1"' : '';
+      xml += this._subtotals === 'bottom' && layout !== 'tabular' ? ' subtotalTop="0"' : '';
+      xml += ' showAll="0"';
+      xml += axis && field.sort ? ` sortType="${field.sort}"` : '';
+      const noSubtotal = this._subtotals === 'none' && (axis === 'axisRow' || axis === 'axisCol');
+      xml += noSubtotal ? ' defaultSubtotal="0"' : '';
+      if (!field.enumerated) {
+        yield `${xml}/>`;
+        continue;
+      }
+      const hidden = page?.selected && page.selected.size > 1 ? page.selected : undefined;
+      const items = field.order!.map(item => {
+        const caption = field.items[item].kind === 'm' && this._blankLabel !== '(blank)' ? ` n="${htmlEscape(this._blankLabel)}"` : '';
+        return `<item${hidden && !hidden.has(item) ? ' h="1"' : ''}${caption} x="${item}"/>`;
+      });
+      if (!noSubtotal) {
+        items.push('<item t="default"/>');
+      }
+      yield `${xml}><items count="${items.length}">`;
+      yield* items;
+      yield '</items></pivotField>';
     }
-    yield '<item t="default"/></items></pivotField><pivotField dataField="1" showAll="0"/></pivotFields>';
-    yield `<rowFields count="1"><field x="0"/></rowFields><rowItems count="${count + 1}">`;
-    for (let index = 0; index < count; index++) {
-      yield `<i><x v="${index}"/></i>`;
+    yield '</pivotFields>';
+    const rowFields = [...this._rowAxis, ...(this._dataOnRows ? [-2] : [])];
+    if (rowFields.length) {
+      yield `<rowFields count="${rowFields.length}">${rowFields.map(field => `<field x="${field}"/>`).join('')}</rowFields>`;
     }
-    yield '<i t="grand"><x/></i></rowItems><colItems count="1"><i><x/></i></colItems>';
-    yield `<dataFields count="1"><dataField name="${htmlEscape(this._dataCaption)}" fld="1" subtotal="sum"/></dataFields>`;
+    yield this._linesXml('rowItems', this._rowLines);
+    const columnFields = [...this._columnAxis, ...(dataOnColumns ? [-2] : [])];
+    if (columnFields.length) {
+      yield `<colFields count="${columnFields.length}">${columnFields.map(field => `<field x="${field}"/>`).join('')}</colFields>`;
+    }
+    yield this._linesXml('colItems', this._columnLines);
+    if (this._pageFields.length) {
+      yield `<pageFields count="${this._pageFields.length}">`;
+      for (const page of this._pageFields) {
+        const item = page.selected?.size === 1 ? ` item="${this._fields[page.field].positions![[...page.selected][0]]}"` : '';
+        yield `<pageField fld="${page.field}"${item} hier="-1"/>`;
+      }
+      yield '</pageFields>';
+    }
+    yield `<dataFields count="${values.length}">`;
+    for (const value of values) {
+      let xml = `<dataField name="${htmlEscape(value.caption)}" fld="${value.field}" subtotal="${value.aggregator}"`;
+      if (value.showDataAs) {
+        xml += ` showDataAs="${value.showDataAs}" baseField="${value.baseField ?? 0}" baseItem="${value.baseItem ?? 0}"`;
+      }
+      xml += value.numFmtId === undefined ? '' : ` numFmtId="${value.numFmtId}"`;
+      yield `${xml}/>`;
+    }
+    yield '</dataFields>';
     yield '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1"/></pivotTableDefinition>';
   }
 }
 
 /**
- * Creates a workbook containing one PivotTable with a text row field and a numeric sum.
+ * Creates a workbook containing one native PivotTable, its source worksheet, and a precomputed summary.
  * Supply the complete source data here. Recreate the workbook when the input changes.
  */
 export function createPivotWorkbook(options: PivotWorkbookOptions): Workbook {

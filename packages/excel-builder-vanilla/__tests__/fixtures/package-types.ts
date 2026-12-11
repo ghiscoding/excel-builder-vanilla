@@ -23,7 +23,13 @@ Library.createExcelFile(companionWorkbook);
 Companion.createExcelFile(workbook);
 Library.createExcelFileStream(companionWorkbook);
 Companion.createExcelFileStream(workbook);
-Library.createExcelFile(createPivotWorkbook({ rowField: 'Region', valueField: 'Sales', rows: [['West', 10]] }));
+Library.createExcelFile(
+  createPivotWorkbook({
+    source: { columns: ['Region', 'Sales'], rows: [['West', 10]] },
+    rowFields: ['Region'],
+    values: [{ field: 'Sales' }],
+  }),
+);
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Assert<T extends true> = T;
