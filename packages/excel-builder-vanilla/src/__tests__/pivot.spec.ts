@@ -445,6 +445,57 @@ it('uses an existing worksheet range as the source without modifying it', async 
   expect(() => createPivotWorkbook({ source: { worksheet: sheet, range: 'B2' }, values: [{ field: 'Amount' }] })).toThrow(/range/);
 });
 
+it('exports worksheet date timestamps with the same serial and cache item as Date objects', async () => {
+  const date = new Date(2024, 0, 1, 12);
+  const timestamp = { value: date.getTime(), metadata: { type: 'date' as const } };
+  const sheet = new Worksheet({ name: 'Data' });
+  sheet.setData([
+    ['Day', 'Amount'],
+    [timestamp, 2],
+    [date, 3],
+  ]);
+  const workbook = createPivotWorkbook({
+    source: { worksheet: sheet },
+    rowFields: ['Day'],
+    values: [{ field: 'Amount' }],
+  });
+  const files = await workbook.generateFiles();
+  const source = parse(files['/xl/worksheets/sheet2.xml']);
+  const numericDate = source.querySelector('c[r="A2"]');
+  const objectDate = source.querySelector('c[r="A3"]');
+  expect(numericDate?.getAttribute('s')).toMatch(/^[1-9]\d*$/);
+  expect(numericDate?.textContent).toBe(objectDate?.textContent);
+  const dateFromSerial = new Date(Math.round((Number(numericDate?.textContent) - 25569) * 86_400_000));
+  const cache = parse(files['/xl/pivotCache/pivotCacheDefinition1.xml']);
+  expect(attributes(cache, 'sharedItems d', 'v')).toEqual([dateFromSerial.toISOString().slice(0, 19)]);
+  expect(workbook.worksheets[0].data[1][1]).toBe(5);
+  expect(sheet.data[1][0]).toBe(timestamp);
+  expect(timestamp.metadata).toEqual({ type: 'date' });
+});
+
+it('ignores overflow in unused sums without suppressing overflow for averages', () => {
+  const source = {
+    columns: ['Label', 'Large', 'Small'],
+    rows: [
+      ['A', 1e308, 1],
+      ['A', 1e308, 2],
+    ],
+  };
+  const workbook = createPivotWorkbook({
+    source,
+    rowFields: ['Label'],
+    values: [
+      { field: 'Large', aggregator: 'count' },
+      { field: 'Large', aggregator: 'countNums' },
+      { field: 'Large', aggregator: 'min' },
+      { field: 'Large', aggregator: 'max' },
+      { field: 'Small' },
+    ],
+  });
+  expect(workbook.worksheets[0].data[2].slice(1)).toEqual([2, 2, 1e308, 1e308, 3]);
+  expect(() => createPivotWorkbook({ source, values: [{ field: 'Large', aggregator: 'average' }] })).toThrow(/sum exceeds/);
+});
+
 it('rejects unknown fields, invalid aggregators, and duplicate headers', () => {
   const create = (options: Partial<PivotWorkbookOptions>) =>
     createPivotWorkbook({ source: salesSource, values: [{ field: 'Amount' }], ...options });
@@ -471,4 +522,67 @@ it('rejects unknown fields, invalid aggregators, and duplicate headers', () => {
     }),
   ).toThrow(/differ only by case/);
   expect(() => create({ source: { columns: ['Region', 'Amount'], rows: [['_x0041_', 1]] } })).toThrow(/escape/);
+});
+
+it('infers a source range from a worksheet with 150,000 data rows', () => {
+  const sheet = new Worksheet({ name: 'Large source' });
+  const row = [1];
+  sheet.setData([['Amount'], ...Array<typeof row>(150_000).fill(row)]);
+  const workbook = createPivotWorkbook({ source: { worksheet: sheet }, values: [{ field: 'Amount' }] });
+  expect(workbook.worksheets[0].data[1][1]).toBe(150_000);
+});
+
+it('keeps generated formatted source and summary cells immutable', async () => {
+  const workbook = createPivotWorkbook({
+    source: { columns: ['Day', 'Amount'], rows: [[new Date(2024, 0, 1), 2]] },
+    rowFields: ['Day'],
+    values: [{ field: 'Amount', numberFormat: '0.00' }],
+  });
+  const sourceDate = workbook.worksheets[1].data[1][0];
+  const summaryValue = workbook.worksheets[0].data[1][1];
+  expect(sourceDate).toMatchObject({ metadata: { type: 'number' } });
+  expect(summaryValue).toMatchObject({ value: 2, metadata: { style: expect.any(Number) } });
+  for (const cell of [sourceDate, summaryValue]) {
+    if (!cell || typeof cell !== 'object' || !('metadata' in cell) || !cell.metadata) {
+      throw new Error('Expected a formatted cell with metadata.');
+    }
+    expect(Reflect.set(cell, 'value', 45_000)).toBe(false);
+    expect(Reflect.set(cell.metadata, 'style', 0)).toBe(false);
+  }
+  const files = await workbook.generateFiles();
+  expect(files['/xl/worksheets/sheet2.xml']).toContain('<v>45292</v>');
+  expect(files['/xl/pivotCache/pivotCacheDefinition1.xml']).toContain('<d v="2024-01-01T00:00:00"/>');
+});
+
+it('computes running totals across sparse positions without crossing outer fields or the opposite axis', () => {
+  const options = {
+    source: {
+      columns: ['Team', 'Stage', 'Channel', 'Amount'],
+      rows: [
+        ['A', 1, 'Web', 4],
+        ['A', 4, 'Web', 8],
+        ['A', 3, 'Store', 10],
+        ['B', 2, 'Web', 2],
+        ['B', 3, 'Store', 3],
+      ],
+    },
+    values: [{ field: 'Amount', showDataAs: { type: 'runningTotal', baseField: 'Stage' } }],
+    layout: 'tabular',
+    subtotals: 'none',
+    grandTotals: { rows: false, columns: false },
+  } satisfies PivotWorkbookOptions;
+  const axis = ['Team', { field: 'Stage', sort: 'ascending' }] as const;
+  const alongRows = createPivotWorkbook({ ...options, rowFields: axis, columnFields: ['Channel'] });
+  expect(alongRows.worksheets[0].data.slice(-5).map(row => row.slice(2))).toEqual([
+    [4, 0],
+    [4, 10],
+    [12, 10],
+    [2, 0],
+    [2, 3],
+  ]);
+  const alongColumns = createPivotWorkbook({ ...options, rowFields: ['Channel'], columnFields: axis });
+  expect(alongColumns.worksheets[0].data.slice(-2).map(row => row.slice(1))).toEqual([
+    [4, 4, 12, 2, 2],
+    [0, 10, 10, 0, 3],
+  ]);
 });

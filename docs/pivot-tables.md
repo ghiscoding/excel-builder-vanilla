@@ -83,7 +83,7 @@ workbook.addWorksheet(cover);
 workbook.worksheets.unshift(workbook.worksheets.pop()!); // move the cover first
 ```
 
-The generated sheet names are fixed at creation. Export rejects renaming, removing, or replacing the data of the generated source and summary sheets, and it rejects a worksheet source whose cells changed after creation. Generated rows are frozen. Create a new pivot workbook when the input changes. Unstyled `Date` cells in a worksheet source are exported with a short date format so Excel recognizes them as dates; your worksheet data is not modified.
+The generated sheet names are fixed at creation. Export rejects renaming, removing, or replacing the data of the generated source and summary sheets, and it rejects a worksheet source whose cells changed after creation. Generated rows and their formatted cell objects are frozen. Create a new pivot workbook when the input changes. Unstyled date cells in a worksheet source are exported with a short date format so Excel recognizes them as dates; your worksheet data is not modified. As in other worksheets, a numeric cell with `metadata.type: 'date'` is a Unix timestamp in milliseconds, not an Excel serial number.
 
 ## Rules and limitations
 
