@@ -42,7 +42,7 @@ downloadExcelFile(artistWorkbook, 'Artist WB.xlsx');
 
 ### PivotTable plugin
 
-Import `createPivotWorkbook` from `excel-builder-vanilla/pivot` to create a native PivotTable that sums a numeric field by a text field. Pass the result to the standard export APIs. See [Example 20](https://ghiscoding.github.io/excel-builder-vanilla/#/example20).
+Import `createPivotWorkbook` from `excel-builder-vanilla/pivot` to create a native, refreshable PivotTable with multiple row, column, filter, and value fields, date grouping, and layout options. Pass the result to the standard export APIs. See [Example 20](https://ghiscoding.github.io/excel-builder-vanilla/#/example20) and the [PivotTable documentation](https://github.com/ghiscoding/excel-builder-vanilla/blob/main/docs/pivot-tables.md).
 
 ### Large exports and streams
 
@@ -107,6 +107,8 @@ albumList.setData([
 ### Export validation
 
 Normal and streaming ZIP exports reject entry paths containing `.` or `..` segments, empty segments, backslashes, colons, or control characters. A single leading package slash is accepted. This also applies to media filenames and custom `generateFiles()` output; validation happens when exporting, not in `addMedia()`.
+
+Worksheet cells with `null` or `{ value: null }` are left blank rather than exported as the text `"null"`, including when the worksheet is a PivotTable source.
 
 XML serialization rejects element and attribute names containing markup delimiters or control characters, including malformed style keys. `XMLNode.setAttribute()` rejects names that would overwrite node members, such as `__proto__`, `children`, or `toString`. Ordinary attribute updates and removal with `null` remain supported. These checks do not validate the full XML/OOXML schema or sanitize custom XML strings supplied by exporters.
 

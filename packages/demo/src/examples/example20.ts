@@ -18,6 +18,15 @@ const saleAmounts = [
   [195, 115, 130, 140],
 ];
 const sales = saleAmounts.flatMap(amounts => amounts.map((amount, index): [string, number] => [regions[index], amount]));
+// The same sales with a channel and an order date (2024 and 2025) for the advanced PivotTable.
+const detailedSales = saleAmounts.flatMap((amounts, round) =>
+  amounts.map((amount, index): [string, string, Date, number] => [
+    regions[index],
+    (round + index) % 2 ? 'Web' : 'Store',
+    new Date(2024 + Math.floor(round / 6), (round % 6) * 2, 5 + index),
+    amount,
+  ]),
+);
 
 function appendSaleRow(table: HTMLTableSectionElement, label: string, amount: number) {
   const row = table.insertRow();
@@ -30,20 +39,39 @@ function appendSaleRow(table: HTMLTableSectionElement, label: string, amount: nu
 
 export default class Example20 {
   private button?: HTMLButtonElement | null;
+  private advancedButton?: HTMLButtonElement | null;
 
   private exportWorkbook = () => {
     const workbook = createPivotWorkbook({
-      rowField: 'Region',
-      valueField: 'Sales',
-      rows: sales,
+      source: { columns: ['Region', 'Sales'], rows: sales },
+      rowFields: ['Region'],
+      values: [{ field: 'Sales' }],
     });
     return downloadExcelFile(workbook, 'Workbook-PivotTable.xlsx');
+  };
+
+  private exportAdvancedWorkbook = () => {
+    const workbook = createPivotWorkbook({
+      source: { columns: ['Region', 'Channel', 'Order Date', 'Sales'], rows: detailedSales },
+      rowFields: [{ field: 'Region', sort: 'ascending' }],
+      columnFields: [{ field: 'Order Date', groupBy: ['years'] }],
+      filterFields: ['Channel'],
+      values: [
+        { field: 'Sales', caption: 'Revenue', numberFormat: '"$"#,##0' },
+        { field: 'Sales', aggregator: 'average', caption: 'Avg Sale', numberFormat: '"$"#,##0.00' },
+        { field: 'Sales', aggregator: 'count', caption: 'Orders' },
+        { field: 'Sales', caption: '% of Revenue', showDataAs: 'percentOfTotal' },
+      ],
+    });
+    return downloadExcelFile(workbook, 'Workbook-PivotTable-Advanced.xlsx');
   };
 
   mount() {
     const example = document.querySelector('.example20');
     this.button = example?.querySelector('#export-pivot-table');
     this.button?.addEventListener('click', this.exportWorkbook);
+    this.advancedButton = example?.querySelector('#export-pivot-table-advanced');
+    this.advancedButton?.addEventListener('click', this.exportAdvancedWorkbook);
 
     const preview = example?.querySelector<HTMLTableSectionElement>('#pivot-source-preview');
     const summary = example?.querySelector<HTMLTableSectionElement>('#pivot-summary-preview');
@@ -70,5 +98,6 @@ export default class Example20 {
 
   unmount() {
     this.button?.removeEventListener('click', this.exportWorkbook);
+    this.advancedButton?.removeEventListener('click', this.exportAdvancedWorkbook);
   }
 }

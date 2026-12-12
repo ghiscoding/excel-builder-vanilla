@@ -254,8 +254,17 @@ describe('Excel/Worksheet', () => {
       expect(result).not.toContain('42');
       expect(result).not.toContain('99');
       expect(result).not.toContain('123');
-      // 'null' is included as a string key if a cell is null
-      expect(result).toContain('null');
+      // Null cells are left empty instead of being written as the text "null"
+      expect(result).not.toContain('null');
+    });
+  });
+
+  describe('null cells', () => {
+    test('are omitted from serialized rows without shifting later cells', () => {
+      const ws = new Worksheet({ name: 'Test' });
+      ws.data = [[1, null, undefined as any, 2]];
+      // Util is mocked in this file, so references are written as column + row (D1 => "41").
+      expect([...ws.getXmlChunks()].join('')).toContain('<row r="1"><c r="11"><v>1</v></c><c r="41"><v>2</v></c></row>');
     });
   });
 
