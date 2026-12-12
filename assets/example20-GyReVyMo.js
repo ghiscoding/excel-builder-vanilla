@@ -19,13 +19,18 @@ var e=`<div class="example20">
         </span>
       </h2>
       <div class="demo-subtitle">
-        Start with 48 individual sales and use a PivotTable to answer one question: how much did each region sell?
+        Start with 48 individual sales and use a PivotTable to answer one question: how much did each region sell? Then download the
+        advanced version to break the answer down by year and compare several values.
       </div>
     </div>
   </div>
   <button id="export-pivot-table" type="button" class="btn btn-success btn-sm mb-3">
     <i class="fa fa-download"></i>
-    Download Pivot Table
+    Download Basic Pivot Table
+  </button>
+  <button id="export-pivot-table-advanced" type="button" class="btn btn-primary btn-sm mb-3 ms-2">
+    <i class="fa fa-download"></i>
+    Download Advanced Pivot Table
   </button>
   <div class="row">
     <div class="col-sm-6 col-lg-4">
@@ -64,6 +69,7 @@ var e=`<div class="example20">
       </table>
     </div>
   </div>
+  <h5>Basic PivotTable</h5>
   <p>
     The PivotTable puts <strong>Region</strong> in <strong>Rows</strong> and <strong>Sales</strong> in <strong>Values</strong>, summarized
     by Sum.
@@ -71,6 +77,24 @@ var e=`<div class="example20">
   <p>
     To see it recalculate, change the first West sale on <strong>Source Data</strong> from 120 to 220. On <strong>Pivot Summary</strong>,
     right-click the PivotTable and choose <strong>Refresh</strong>. The West total and grand total both rise by 100.
+  </p>
+  <h5>Advanced PivotTable</h5>
+  <p>
+    <strong>Download Advanced Pivot Table</strong> uses the same 48 sales plus a channel and an order date. It puts
+    <strong>Region</strong> in
+    <strong>Rows</strong>, groups <strong>Order Date</strong> by <strong>Years</strong> in <strong>Columns</strong>, and puts
+    <strong>Channel</strong> in <strong>Filters</strong>.
+  </p>
+  <p>
+    It shows four values for each year: <strong>Revenue</strong> (Sum, currency format), <strong>Avg Sale</strong> (Average, currency
+    format),
+    <strong>Orders</strong> (Count), and <strong>% of Revenue</strong> (Sum shown as a percentage of the grand total). Excel adds the grand
+    total columns on the right.
+  </p>
+  <p>
+    Use the <strong>Channel</strong> filter to compare Web and Store sales. To see it recalculate, change a sale on
+    <strong>Source Data</strong>
+    and choose <strong>Refresh All</strong> on the Data tab; the totals, averages, and percentages all update.
   </p>
 </div>
 `;export{e as default};
