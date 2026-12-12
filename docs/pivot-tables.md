@@ -34,7 +34,7 @@ const workbook = createPivotWorkbook({
 await downloadExcelFile(workbook, 'Sales.xlsx');
 ```
 
-Fields are referenced by header name (case-insensitive). Source cells can be strings, numbers, booleans, `Date` objects, or blanks (`null`, `undefined`, or `''`). A cell can also be wrapped as `{ value, metadata: { type: 'date' } }`; a numeric value there is a Unix timestamp in milliseconds (interpreted as UTC unless the source worksheet sets a date offset), not an Excel serial number.
+Fields are referenced by header name (case-insensitive). Source cells can be strings, numbers, booleans, `Date` objects, or blanks (`null`, `undefined`, or `''`).
 
 ## Options
 
