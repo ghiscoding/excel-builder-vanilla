@@ -190,9 +190,6 @@ function needsDateStyle(raw: unknown) {
   if (raw instanceof Date) {
     return true;
   }
-  if (!raw || typeof raw !== 'object') {
-    return false;
-  }
   const { metadata, value } = raw as ExcelColumnMetadata;
   return metadata?.style === undefined && (metadata?.type === 'date' || (!metadata?.type && value instanceof Date));
 }
@@ -1223,6 +1220,10 @@ class PivotWorkbook extends Workbook {
         const value = runningTotal
           ? runningTotal(line.key!, columnLine.key!)
           : this._cellValue(aggregates, line.key!, columnLine.key!, dataIndex);
+        // Running totals and differences are derived from finite sums but can still overflow.
+        if (value !== null && !Number.isFinite(value)) {
+          throw new RangeError('Pivot summary values exceed the numeric range.');
+        }
         const style = this._values[dataIndex].styleId;
         row[this._firstDataCol + column] = value === null || style === undefined ? value : frozenNumberCell(value, style);
       });

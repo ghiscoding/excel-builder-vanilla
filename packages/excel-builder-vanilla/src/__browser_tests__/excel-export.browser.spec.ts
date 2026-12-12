@@ -125,6 +125,12 @@ const exportContracts: Record<string, ExportContract> = {
     text: ['Region', 'Sum of Sales'],
     paths: ['xl/pivotTables/pivotTable1.xml', 'xl/pivotCache/pivotCacheDefinition1.xml', 'xl/pivotCache/pivotCacheRecords1.xml'],
   },
+  'example20:export-pivot-table-advanced': {
+    filename: 'Workbook-PivotTable-Advanced.xlsx',
+    sheetNames: ['Pivot Summary', 'Source Data'],
+    text: ['Revenue', 'Avg Sale', 'Orders', '% of Revenue', 'Channel'],
+    paths: ['xl/pivotTables/pivotTable1.xml', 'xl/pivotCache/pivotCacheDefinition1.xml', 'xl/pivotCache/pivotCacheRecords1.xml'],
+  },
 };
 
 function waitForDownload(expectedFilename?: string, timeoutMs = 60_000) {

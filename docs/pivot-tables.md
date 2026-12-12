@@ -34,7 +34,7 @@ const workbook = createPivotWorkbook({
 await downloadExcelFile(workbook, 'Sales.xlsx');
 ```
 
-Fields are referenced by header name (case-insensitive). Source cells can be strings, numbers, booleans, `Date` objects, or blanks (`null`, `undefined`, or `''`).
+Fields are referenced by header name (case-insensitive). Source cells can be strings, numbers, booleans, `Date` objects, or blanks (`null`, `undefined`, or `''`). A cell can also be wrapped as `{ value, metadata: { type: 'date' } }`; a numeric value there is a Unix timestamp in milliseconds (interpreted as UTC unless the source worksheet sets a date offset), not an Excel serial number.
 
 ## Options
 
@@ -94,5 +94,6 @@ The generated sheet names are fixed at creation. Export rejects renaming, removi
 - Headers must be distinct, ignoring case. Labels that differ only by case in a row, column, or filter field are rejected because Excel merges them on refresh.
 - Text containing control characters or Excel escape sequences such as `_x0041_` is rejected. Text is limited to 32,767 UTF-16 code units.
 - Numbers must be finite, and dates must fall between 1900 and 9999. Numeric aggregators reject fields that contain text or booleans.
+- Export throws a `RangeError` when a Sum or Average, or a running total, difference, or other displayed value, exceeds the numeric range.
 - Precomputed cells match Excel's English captions (`Row Labels`, `Grand Total`, `Qtr1`, `Jan`, and so on). Excel replaces them with localized captions on refresh.
 - When an average has no numbers or a percentage has a zero total, the precomputed cell is blank, while Excel displays `#DIV/0!` after a refresh.

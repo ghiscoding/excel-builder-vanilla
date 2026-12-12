@@ -188,6 +188,27 @@ it('rejects sums that overflow even when each source value is finite', () => {
   }
 });
 
+it('rejects running totals and differences that overflow when every sum is finite', () => {
+  const rows = [
+    ['A', Number.MAX_VALUE],
+    ['C', -Number.MAX_VALUE],
+    ['B', Number.MAX_VALUE],
+  ];
+  const showDataAs = [
+    { type: 'runningTotal', baseField: 'Region' },
+    { type: 'difference', baseField: 'Region', baseItem: 'previous' },
+  ] as const;
+  for (const type of showDataAs) {
+    const options = {
+      source: { columns: ['Region', 'Sales'], rows: type.type === 'difference' ? [rows[0], rows[1]] : rows },
+      rowFields: [{ field: 'Region', sort: 'ascending' }],
+      values: [{ field: 'Sales', showDataAs: type }],
+      grandTotals: { rows: false, columns: false },
+    } satisfies PivotWorkbookOptions;
+    expect(() => createPivotWorkbook(options)).toThrow('Pivot summary values exceed the numeric range.');
+  }
+});
+
 it('rejects a summary that exceeds the worksheet row limit', () => {
   const rows: [string, number][] = Array.from({ length: 1_048_575 }, (_, index) => [`Group ${index}`, 1]);
   expect(() => pivotWorkbook({ rowField: 'Region', valueField: 'Sales', rows })).toThrow(
@@ -585,4 +606,189 @@ it('computes running totals across sparse positions without crossing outer field
     [4, 4, 12, 2, 2],
     [0, 10, 10, 0, 3],
   ]);
+});
+
+const baseOptions = {
+  source: {
+    columns: ['Region', 'Sales'],
+    rows: [
+      ['West', 1],
+      ['East', 2],
+    ],
+  },
+  rowFields: ['Region'],
+  values: [{ field: 'Sales' }],
+};
+const create = (changes: Record<string, unknown>) => createPivotWorkbook({ ...baseOptions, ...changes } as PivotWorkbookOptions);
+const dayOptions = {
+  source: {
+    columns: ['Day', 'Sales'],
+    rows: [
+      [new Date(2024, 0, 5), 1],
+      [new Date(2025, 2, 5), 2],
+    ],
+  },
+  values: [{ field: 'Sales' }],
+};
+
+it('rejects invalid source cells and source shapes', () => {
+  const sheet = new Worksheet({ name: 'Data' });
+  const source = (columns: string[], rows: unknown[]) => ({ source: { columns, rows } });
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [source(['Region', 'Sales'], [[{ value: '=1', metadata: { type: 'formula' } }, 1]]), /cannot contain formulas/],
+    [source(['Region', 'Sales'], [[new Date(Number.NaN), 1]]), /between 1900 and 9999/],
+    [source(['Region', 'Sales'], [[1n, 1]]), /must be strings, numbers/],
+    [source(['Region', 'Sales'], ['West']), /rows must be arrays/],
+    [source(['Region', 'Sales'], [['West', 1, 2]]), /more cells than there are columns/],
+    [source([], [[]]), /1 to 16,384 columns/],
+    [{ source: {} }, /requires columns and rows/],
+    [{ source: { worksheet: sheet }, sourceSheetName: 'Other' }, /cannot be combined with a worksheet source/],
+  ];
+  for (const [changes, message] of cases) {
+    expect(() => create(changes)).toThrow(message);
+  }
+});
+
+it('rejects invalid axis, filter, layout, and value options', () => {
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [{ rowFields: [{ field: 'Region', sort: 'sideways' }] }, /sort order/],
+    [{ rowFields: [], filterFields: [{ field: 'Region', selectedItems: [] }] }, /requires at least one selected item/],
+    [{ layout: 'grid' }, /Unsupported pivot layout/],
+    [{ subtotals: 'middle' }, /Unsupported pivot subtotals/],
+    [{ blankLabel: ' ' }, /blank label/],
+    [{ valuesAxis: 'diagonal' }, /values axis/],
+    [{ values: [{ field: 'Sales', aggregator: 'median' }] }, /Unsupported pivot aggregator/],
+    [{ values: [{ field: 'Sales', caption: ' ' }] }, /caption/],
+    [{ values: [{ field: 'Sales', numberFormat: ' ' }] }, /number formats/],
+    [{ values: [{ field: 'Sales', showDataAs: 'bogus' }] }, /Unsupported pivot showDataAs/],
+    [{ values: [{ field: 'Sales', showDataAs: { type: 'runningTotal', baseField: 'Sales' } }] }, /ungrouped row or column field/],
+    [
+      { values: [{ field: 'Sales', showDataAs: { type: 'difference', baseField: 'Region', baseItem: { value: 'North' } } }] },
+      /base item was not found/,
+    ],
+  ];
+  for (const [changes, message] of cases) {
+    expect(() => create(changes)).toThrow(message);
+  }
+  expect(() => createPivotWorkbook({ ...dayOptions, rowFields: [{ field: 'Day', groupBy: ['decades'] }] } as any)).toThrow(
+    /Unsupported pivot date grouping/,
+  );
+});
+
+it('rejects a summary that exceeds the worksheet column limit', () => {
+  const rows = Array.from({ length: 16_400 }, (_, index) => ['West', `Column ${index}`, 1]);
+  expect(() =>
+    createPivotWorkbook({
+      source: { columns: ['Region', 'Channel', 'Sales'], rows },
+      rowFields: ['Region'],
+      columnFields: ['Channel'],
+      values: [{ field: 'Sales' }],
+    }),
+  ).toThrow('The pivot summary exceeds the worksheet column limit.');
+}, 60_000);
+
+it('orders numbers before text and sorts date groups in descending order', async () => {
+  const mixed = create({
+    source: {
+      columns: ['Region', 'Sales'],
+      rows: [
+        ['b', 1],
+        [1, 2],
+        ['a', 3],
+      ],
+    },
+    rowFields: [{ field: 'Region', sort: 'ascending' }],
+  });
+  expect(mixed.worksheets[0].data.map(row => row[0])).toEqual(['Row Labels', 1, 'a', 'b', 'Grand Total']);
+
+  const grouped = createPivotWorkbook({ ...dayOptions, rowFields: [{ field: 'Day', groupBy: ['years'], sort: 'descending' }] });
+  expect(grouped.worksheets[0].data.map(row => row[0])).toEqual(['Row Labels', '2025', '2024', 'Grand Total']);
+});
+
+it('generates unique names for date groups and default value captions', async () => {
+  const workbook = createPivotWorkbook({
+    source: { columns: ['Day', 'Years (Day)', 'Sales'], rows: [[new Date(2024, 0, 5), 'x', 1]] },
+    rowFields: [{ field: 'Day', groupBy: ['years'] }],
+    values: [{ field: 'Sales' }, { field: 'Sales' }, { field: 'Sales' }],
+  });
+  const files = await workbook.generateFiles();
+  expect(files['/xl/pivotCache/pivotCacheDefinition1.xml']).toContain('name="Years (Day) 2"');
+  const table = files['/xl/pivotTables/pivotTable1.xml'];
+  for (const caption of ['Sum of Sales', 'Sum of Sales (Total)', 'Sum of Sales2']) {
+    expect(table).toContain(`name="${caption}"`);
+  }
+});
+
+it('labels boolean, blank, and date items in subtotal rows', () => {
+  const workbook = createPivotWorkbook({
+    source: {
+      columns: ['Flag', 'Region', 'Sales'],
+      rows: [
+        [true, 'a', 1],
+        [null, 'a', 2],
+        [new Date(2024, 0, 5), 'a', 3],
+      ],
+    },
+    rowFields: ['Flag', 'Region'],
+    values: [{ field: 'Sales' }],
+    subtotals: 'bottom',
+  });
+  const labels = workbook.worksheets[0].data.map(row => row[0]);
+  expect(labels).toEqual(expect.arrayContaining(['TRUE Total', '(blank) Total', '1/5/2024 Total']));
+});
+
+it('computes running totals over zero values and percentages of a row', () => {
+  const running = createPivotWorkbook({
+    source: {
+      columns: ['Region', 'Channel', 'Sales'],
+      rows: [
+        ['A', 'x', 0],
+        ['B', 'x', 0],
+        ['A', 'y', 1],
+        ['B', 'y', 2],
+      ],
+    },
+    rowFields: [{ field: 'Region', sort: 'ascending' }],
+    columnFields: [{ field: 'Channel', sort: 'ascending' }],
+    values: [{ field: 'Sales', showDataAs: { type: 'runningTotal', baseField: 'Region' } }],
+    grandTotals: { rows: false, columns: false },
+  });
+  expect(running.worksheets[0].data.slice(-2).map(row => row.slice(1))).toEqual([
+    [0, 1],
+    [0, 3],
+  ]);
+
+  const percent = createPivotWorkbook({
+    source: {
+      columns: ['Region', 'Channel', 'Sales'],
+      rows: [
+        ['A', 'x', 1],
+        ['A', 'y', 3],
+      ],
+    },
+    rowFields: ['Region'],
+    columnFields: ['Channel'],
+    values: [{ field: 'Sales', showDataAs: 'percentOfRow' }],
+  });
+  expect(percent.worksheets[0].data.slice(-2).map(row => row.slice(1).map(cell => (cell as { value: number }).value))).toEqual([
+    [0.25, 0.75, 1],
+    [0.25, 0.75, 1],
+  ]);
+});
+
+it('exports blank date cells and long text in worksheet sources and rejects changed headers', async () => {
+  const sheet = new Worksheet({ name: 'Data' });
+  sheet.setData([
+    ['Day', 'Note', 'Amount'],
+    [new Date(2024, 0, 5), 'x'.repeat(256), 1],
+    [{ value: null, metadata: { type: 'date' } }, 'short', 2],
+    [{ value: '', metadata: { type: 'date' } }, 'short', 3],
+  ] as any);
+  const workbook = createPivotWorkbook({ source: { worksheet: sheet, range: 'A1:C6' }, rowFields: ['Day'], values: [{ field: 'Amount' }] });
+  const files = await workbook.generateFiles();
+  expect(files['/xl/pivotCache/pivotCacheDefinition1.xml']).toContain('longText="1"');
+  expect(files['/xl/pivotCache/pivotCacheDefinition1.xml']).toContain('<worksheetSource ref="A1:C6" sheet="Data"/>');
+
+  sheet.data[0][0] = 'Other';
+  await expect(workbook.generateFiles()).rejects.toThrow(/source worksheet changed/);
 });
