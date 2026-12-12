@@ -4,6 +4,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.5.0](https://github.com/ghiscoding/excel-builder-vanilla/compare/v5.4.0...v5.5.0) (2026-12-12)
+
+### Features
+
+* **pivot:** add multi-field PivotTables with grouping and layouts ([#247](https://github.com/ghiscoding/excel-builder-vanilla/issues/247)) ([2e776fe](https://github.com/ghiscoding/excel-builder-vanilla/commit/2e776fe52c4c1a52bb993014e70482e797728afa)) - by @ghiscoding
+
 ## [5.4.0](https://github.com/ghiscoding/excel-builder-vanilla/compare/v5.3.1...v5.4.0) (2026-12-07)
 
 ### Features
