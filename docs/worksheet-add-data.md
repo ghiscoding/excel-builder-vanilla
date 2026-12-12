@@ -1,6 +1,6 @@
 ## Adding data to a worksheet
 
-Adding data to a worksheet is very straightforward.
+Use `setData()` to supply rows of cells. A `null` cell or a wrapped `{ value: null }` is omitted from the worksheet XML, even if it has metadata. Later cells keep their column positions.
 
 ```ts
 import { createExcelFile, createWorkbook } from 'excel-builder-vanilla';

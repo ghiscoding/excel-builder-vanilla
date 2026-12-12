@@ -776,6 +776,24 @@ it('computes running totals over zero values and percentages of a row', () => {
   ]);
 });
 
+it('exports wrapped nulls as blanks in both the source worksheet and the saved Pivot cache', async () => {
+  const sheet = new Worksheet({ name: 'Data' });
+  sheet.setData([
+    ['Label', 'Amount'],
+    [{ value: null }, 1],
+    [{ value: null, metadata: { type: 'date' } }, 2],
+  ]);
+  const workbook = createPivotWorkbook({ source: { worksheet: sheet }, rowFields: ['Label'], values: [{ field: 'Amount' }] });
+  const parts = xmlParts(await createExcelFile(workbook, 'Uint8Array'));
+  const source = parse(parts['xl/worksheets/sheet2.xml']);
+  expect(attributes(source, 'row c', 'r')).toEqual(['A1', 'B1', 'B2', 'B3']);
+  expect(parts['xl/sharedStrings.xml']).not.toContain('<t>null</t>');
+  const cache = parse(parts['xl/pivotCache/pivotCacheDefinition1.xml']);
+  expect(cache.querySelector('cacheField[name="Label"] sharedItems')?.firstElementChild?.localName).toBe('m');
+  const records = parse(parts['xl/pivotCache/pivotCacheRecords1.xml']);
+  expect(attributes(records, 'r x', 'v')).toEqual(['0', '0']);
+});
+
 it('exports blank date cells and long text in worksheet sources and rejects changed headers', async () => {
   const sheet = new Worksheet({ name: 'Data' });
   sheet.setData([

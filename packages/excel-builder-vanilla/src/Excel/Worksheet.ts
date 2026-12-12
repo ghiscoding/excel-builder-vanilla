@@ -282,14 +282,15 @@ export class Worksheet {
     write: (value: string | number, type: string, style: number | undefined, column: number) => void,
   ) {
     for (let column = 0; column < row.length; column++) {
-      const raw = row[column];
-      // Leave missing cells empty instead of writing "null" or "undefined" as text.
-      if (raw === null || raw === undefined) {
+      let value = row[column];
+      let metadata: ExcelColumnMetadata['metadata'];
+      if (isObject(value) && !(value instanceof Date)) {
+        metadata = value.metadata;
+        value = value.value;
+      }
+      if (value == null) {
         continue;
       }
-      const wrapped = raw !== null && typeof raw === 'object' && !(raw instanceof Date);
-      const metadata = wrapped ? (raw as ExcelColumnMetadata).metadata : undefined;
-      let value = wrapped ? (raw as ExcelColumnMetadata).value : raw;
       let type = metadata?.type || (value instanceof Date ? 'date' : typeof value);
       switch (type) {
         case 'date':
