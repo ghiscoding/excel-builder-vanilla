@@ -44,17 +44,7 @@ export interface ExcelAlignmentStyle {
 }
 
 export type ExcelBorderLineStyle =
-  | 'continuous'
-  | 'dash'
-  | 'dashDot'
-  | 'dashDotDot'
-  | 'dotted'
-  | 'double'
-  | 'none'
-  | 'medium'
-  | 'slantDashDot'
-  | 'thin'
-  | 'thick';
+  'continuous' | 'dash' | 'dashDot' | 'dashDotDot' | 'dotted' | 'double' | 'none' | 'medium' | 'slantDashDot' | 'thin' | 'thick';
 
 export interface ExcelBorderStyle {
   /** Bottom border configuration */
