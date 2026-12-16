@@ -4,6 +4,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.5.1](https://github.com/ghiscoding/excel-builder-vanilla/compare/v5.5.0...v5.5.1) (2026-12-16)
+
+### Performance Improvements
+
+* **pivot:** speed up sparse PivotTable summaries ([#248](https://github.com/ghiscoding/excel-builder-vanilla/issues/248)) ([9d637ba](https://github.com/ghiscoding/excel-builder-vanilla/commit/9d637badd3d4d473abec9dce59e7c60988caf09f)) - by @ghiscoding
+
 ## [5.5.0](https://github.com/ghiscoding/excel-builder-vanilla/compare/v5.4.0...v5.5.0) (2026-12-12)
 
 ### Features

@@ -1,6 +1,6 @@
 {
   "name": "excel-builder-vanilla",
-  "version": "5.5.0",
+  "version": "5.5.1",
   "description": "An easy way of building Excel files with javascript",
   "keywords": [
     "excel",
