@@ -35,17 +35,9 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ?
 type Assert<T extends true> = T;
 
 type LibraryMembers =
-  | keyof Library.Chart
-  | keyof Library.Worksheet
-  | keyof Library.Workbook
-  | keyof Library.Pane
-  | keyof typeof Library.Util;
+  keyof Library.Chart | keyof Library.Worksheet | keyof Library.Workbook | keyof Library.Pane | keyof typeof Library.Util;
 type CompanionMembers =
-  | keyof Companion.Chart
-  | keyof Companion.Worksheet
-  | keyof Companion.Workbook
-  | keyof Companion.Pane
-  | keyof typeof Companion.Util;
+  keyof Companion.Chart | keyof Companion.Worksheet | keyof Companion.Workbook | keyof Companion.Pane | keyof typeof Companion.Util;
 
 export type TypeContracts = [
   Assert<Equal<PivotWorkbookOptions, CompanionPivotOptions>>,
