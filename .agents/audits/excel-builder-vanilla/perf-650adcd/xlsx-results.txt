@@ -1,0 +1,10 @@
+workload=100000 cells rows=5000 cols=20
+{"rep":1,"normal":{"ms":543.4,"bytes":424850,"maxEventLoopDelayMs":53.3,"rssMiB":196.8},"streaming":{"ms":824.9,"firstChunkMs":6.7,"bytes":425471,"maxEventLoopDelayMs":19.5},"parity":{"entries":8,"sheetXmlBytes":3128441}}
+{"rep":2,"normal":{"ms":403.6,"bytes":424850,"maxEventLoopDelayMs":24.2,"rssMiB":271.6},"streaming":{"ms":706.7,"firstChunkMs":2.2,"bytes":425471,"maxEventLoopDelayMs":19},"parity":{"entries":8,"sheetXmlBytes":3128441}}
+{"rep":3,"normal":{"ms":397.9,"bytes":424850,"maxEventLoopDelayMs":18.2,"rssMiB":279.4},"streaming":{"ms":606.2,"firstChunkMs":2.4,"bytes":425471,"maxEventLoopDelayMs":26.2},"parity":{"entries":8,"sheetXmlBytes":3128441}}
+{"summary":100000,"medianNormalMs":403.6,"medianStreamingMs":706.7,"medianFirstChunkMs":2.4,"zipBytes":424850,"maxRssMiB":279.4}
+workload=500000 cells rows=25000 cols=20
+{"rep":1,"normal":{"ms":1460.1,"bytes":2114069,"maxEventLoopDelayMs":104.8,"rssMiB":565.8},"streaming":{"ms":4307.1,"firstChunkMs":2.7,"bytes":2118024,"maxEventLoopDelayMs":45.6},"parity":{"entries":8,"sheetXmlBytes":16045382}}
+{"rep":2,"normal":{"ms":1253.4,"bytes":2114069,"maxEventLoopDelayMs":73.1,"rssMiB":561.9},"streaming":{"ms":1697,"firstChunkMs":2.8,"bytes":2118024,"maxEventLoopDelayMs":28.1},"parity":{"entries":8,"sheetXmlBytes":16045382}}
+{"rep":3,"normal":{"ms":1420.2,"bytes":2114069,"maxEventLoopDelayMs":72.1,"rssMiB":559.1},"streaming":{"ms":1034.5,"firstChunkMs":3.1,"bytes":2118024,"maxEventLoopDelayMs":23.4},"parity":{"entries":8,"sheetXmlBytes":16045382}}
+{"summary":500000,"medianNormalMs":1420.2,"medianStreamingMs":1697,"medianFirstChunkMs":2.8,"zipBytes":2114069,"maxRssMiB":565.8}

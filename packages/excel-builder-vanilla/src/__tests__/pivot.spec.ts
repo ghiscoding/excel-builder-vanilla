@@ -810,3 +810,29 @@ it('exports blank date cells and long text in worksheet sources and rejects chan
   sheet.data[0][0] = 'Other';
   await expect(workbook.generateFiles()).rejects.toThrow(/source worksheet changed/);
 });
+
+it('renders sparse summaries with multiple values and preserves blank intersections on export', async () => {
+  const workbook = createPivotWorkbook({
+    source: {
+      columns: ['Region', 'Channel', 'Sales', 'Count'],
+      rows: [
+        ['A', 'x', 2, 1],
+        ['B', 'y', 3, 4],
+        ['C', 'z', 5, 6],
+        ['D', 'w', 7, 8],
+      ],
+    },
+    rowFields: ['Region'],
+    columnFields: ['Channel'],
+    values: [{ field: 'Sales' }, { field: 'Count' }],
+    grandTotals: { rows: false, columns: false },
+  });
+  expect(workbook.worksheets[0].data.slice(-4).map(row => row.slice(1))).toEqual([
+    [2, 1, null, null, null, null, null, null],
+    [null, null, 3, 4, null, null, null, null],
+    [null, null, null, null, 5, 6, null, null],
+    [null, null, null, null, null, null, 7, 8],
+  ]);
+  const files = xmlParts(await createExcelFile(workbook, 'Uint8Array'));
+  expect(xmlParts(await consume(nodeExcelStream(workbook)))).toEqual(files);
+});

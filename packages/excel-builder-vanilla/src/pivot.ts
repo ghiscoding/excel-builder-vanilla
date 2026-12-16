@@ -372,6 +372,8 @@ class PivotWorkbook extends Workbook {
     let rows: ReadonlyArray<ReadonlyArray<unknown>>;
     let dateOffset: number | undefined;
     let width: number;
+    let firstRow = 0;
+    let firstColumn = 0;
     if (source?.worksheet) {
       const worksheet = source.worksheet;
       const data = worksheet.data;
@@ -385,12 +387,11 @@ class PivotWorkbook extends Workbook {
       }
       const bounds = parseRange(range);
       width = bounds.right - bounds.left + 1;
-      const slice = (row?: readonly unknown[]) => Array.from({ length: width }, (_, column) => row?.[bounds.left - 1 + column]);
-      headers = slice(data[bounds.top - 1]);
-      rows = data.slice(bounds.top, bounds.bottom).map(slice);
-      while (rows.length < bounds.bottom - bounds.top) {
-        (rows as unknown[][]).push(slice());
-      }
+      firstRow = bounds.top;
+      firstColumn = bounds.left - 1;
+      headers = Array.from({ length: width }, (_, column) => data[firstRow - 1]?.[firstColumn + column]);
+      rows = data;
+      this._recordCount = bounds.bottom - firstRow;
       // Match the worksheet's own Date conversion so the cache agrees with the exported cells.
       // biome-ignore lint/complexity/useLiteralKeys: The offset is a private Worksheet member.
       dateOffset = worksheet['_timezoneOffset'];
@@ -402,6 +403,7 @@ class PivotWorkbook extends Workbook {
       }
       headers = [...source.columns];
       rows = source.rows;
+      this._recordCount = rows.length;
       width = headers.length;
       this._sourceRef = `A1:${Util.positionToLetterRef(Math.max(width, 1), rows.length + 1)}`;
     }
@@ -416,10 +418,9 @@ class PivotWorkbook extends Workbook {
     if (width === 0 || width > maxSheetColumns) {
       throw new RangeError('A pivot source requires 1 to 16,384 columns.');
     }
-    if (rows.length === 0 || rows.length >= maxSheetRows) {
+    if (this._recordCount === 0 || this._recordCount >= maxSheetRows) {
       throw new RangeError('A pivot workbook requires 1 to 1,048,575 source rows.');
     }
-    this._recordCount = rows.length;
 
     // Build one cache field per source column with its distinct items in first-seen order.
     for (const header of headers as string[]) {
@@ -427,25 +428,26 @@ class PivotWorkbook extends Workbook {
         name: header,
         items: [],
         keys: new Map(),
-        records: new Uint32Array(rows.length),
+        records: new Uint32Array(this._recordCount),
         kinds: new Set(),
         longText: false,
         enumerated: false,
       });
     }
     const sourceRows: SheetCell[][] | undefined = source?.worksheet ? undefined : [headers as string[]];
-    for (let row = 0; row < rows.length; row++) {
-      const cells = rows[row];
-      if (!Array.isArray(cells)) {
+    for (let row = 0; row < this._recordCount; row++) {
+      const cells = rows[firstRow + row];
+      if (sourceRows && !Array.isArray(cells)) {
         throw new TypeError('Pivot source rows must be arrays.');
       }
-      if (cells.length > width) {
+      if (sourceRows && cells.length > width) {
         throw new Error('Pivot source rows cannot have more cells than there are columns.');
       }
       const sheetRow: SheetCell[] | undefined = sourceRows && [];
       for (let column = 0; column < width; column++) {
-        const item = toItem(cells[column], dateOffset);
-        if (this._external && item.kind === 'd' && needsDateStyle(cells[column])) {
+        const cell = cells?.[firstColumn + column];
+        const item = toItem(cell, dateOffset);
+        if (this._external && item.kind === 'd' && needsDateStyle(cell)) {
           this._externalDates.add(column);
           this._ensureDateStyle();
         }
@@ -573,6 +575,11 @@ class PivotWorkbook extends Workbook {
     }
     this._dataOnRows = this._values.length > 1 && options.valuesAxis === 'rows';
     this._resolveShowDataAs(options.values, fieldIndex, dateOffset);
+    if (!this._external) {
+      for (const field of this._fields) {
+        field.keys.clear();
+      }
+    }
 
     // Aggregate the filtered records and lay out the rendered PivotTable.
     const { aggregates, rowRoot, columnRoot } = this._aggregate();
@@ -1206,6 +1213,31 @@ class PivotWorkbook extends Workbook {
     const runningTotals = this._values.map((spec, index) =>
       spec.showDataAs === 'runTotal' ? this._runningTotals(aggregates, index) : undefined,
     );
+    // Ordinary aggregations leave missing intersections blank. Index observed columns
+    // so sparse summaries avoid scanning the entire rectangle.
+    let sparseColumns: Map<string, number[]> | undefined;
+    const intersections = this._rowLines.length * this._columnLines.length;
+    if (aggregates.size * this._values.length < intersections && this._values.every(value => !value.showDataAs)) {
+      sparseColumns = new Map();
+      const columnsByKey = new Map<string, number[]>();
+      this._columnLines.forEach((line, index) => {
+        if (line.key !== null) {
+          const columns = columnsByKey.get(line.key) ?? [];
+          columns.push(index);
+          columnsByKey.set(line.key, columns);
+        }
+      });
+      for (const key of aggregates.keys()) {
+        const separator = key.indexOf('|');
+        const rowKey = key.slice(0, separator);
+        const columns = columnsByKey.get(key.slice(separator + 1));
+        if (columns) {
+          const matches = sparseColumns.get(rowKey) ?? [];
+          matches.push(...columns);
+          sparseColumns.set(rowKey, matches);
+        }
+      }
+    }
     this._rowLines.forEach((line, index) => {
       const row = grid[top + this._firstDataRow + index];
       for (const [column, value] of line.labels) {
@@ -1214,19 +1246,21 @@ class PivotWorkbook extends Workbook {
       if (line.key === null) {
         return;
       }
-      this._columnLines.forEach((columnLine, column) => {
+      const columns = sparseColumns ? (sparseColumns.get(line.key) ?? []) : this._columnLines.keys();
+      for (const column of columns) {
+        const columnLine = this._columnLines[column];
         const dataIndex = line.data >= 0 ? line.data : Math.max(columnLine.data, 0);
         const runningTotal = runningTotals[dataIndex];
         const value = runningTotal
-          ? runningTotal(line.key!, columnLine.key!)
-          : this._cellValue(aggregates, line.key!, columnLine.key!, dataIndex);
+          ? runningTotal(line.key, columnLine.key!)
+          : this._cellValue(aggregates, line.key, columnLine.key!, dataIndex);
         // Running totals and differences are derived from finite sums but can still overflow.
         if (value !== null && !Number.isFinite(value)) {
           throw new RangeError('Pivot summary values exceed the numeric range.');
         }
         const style = this._values[dataIndex].styleId;
         row[this._firstDataCol + column] = value === null || style === undefined ? value : frozenNumberCell(value, style);
-      });
+      }
     });
     return grid;
   }
@@ -1523,15 +1557,14 @@ class PivotWorkbook extends Workbook {
         continue;
       }
       const hidden = page?.selected && page.selected.size > 1 ? page.selected : undefined;
-      const items = field.order!.map(item => {
+      yield `${xml}><items count="${field.order!.length + (noSubtotal ? 0 : 1)}">`;
+      for (const item of field.order!) {
         const caption = field.items[item].kind === 'm' && this._blankLabel !== '(blank)' ? ` n="${htmlEscape(this._blankLabel)}"` : '';
-        return `<item${hidden && !hidden.has(item) ? ' h="1"' : ''}${caption} x="${item}"/>`;
-      });
-      if (!noSubtotal) {
-        items.push('<item t="default"/>');
+        yield `<item${hidden && !hidden.has(item) ? ' h="1"' : ''}${caption} x="${item}"/>`;
       }
-      yield `${xml}><items count="${items.length}">`;
-      yield* items;
+      if (!noSubtotal) {
+        yield '<item t="default"/>';
+      }
       yield '</items></pivotField>';
     }
     yield '</pivotFields>';
