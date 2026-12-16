@@ -20,6 +20,7 @@ export default defineConfig({
         '**/__browser_tests__/**',
         '**/interfaces/**',
         '**/interfaces.ts',
+        '**/*-interfaces.ts',
         '**/*.d.ts',
         '**/index.ts',
       ],
